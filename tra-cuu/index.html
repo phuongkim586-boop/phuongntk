@@ -240,6 +240,7 @@ details.gp[open]{border-color:var(--red2);box-shadow:0 0 0 1px color-mix(in srgb
    <button data-v="tra-cuu"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>1. TRA CỨU CHỨNG TỪ</button>
    <button data-v="ket-xuat"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg>2. KẾT XUẤT CHỨNG TỪ</button>
    <button data-v="du-lieu" id="navDL" style="display:none"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>3. QUẢN LÝ DỮ LIỆU<span class="bd" id="bdN">…</span></button>
+   <button data-v="supabase" id="navSB" style="display:none"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>4. DỮ LIỆU &amp; TÀI KHOẢN<span class="bd" id="bdTK" style="display:none"></span></button>
    <button data-v="thong-ke" id="navTK" style="display:none"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>6. THỐNG KÊ NHẬP LIỆU</button>
    <button data-v="huong-dan"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h7M8 11h5"/></svg>5. HƯỚNG DẪN SỬ DỤNG</button>
   </nav>
@@ -320,7 +321,7 @@ let ME={email:'',admin:false};
 async function checkAccount(session){
  const em=session.user.email||'';
  const {data:tk,error}=await SB.from('tai_khoan').select('trang_thai,la_quan_tri,vai_tro').eq('id',session.user.id).maybeSingle();
- if(!error&&tk&&tk.trang_thai==='da_duyet'){ME={email:em,admin:!!tk.la_quan_tri,sa:tk.vai_tro==='super_admin'};$('#wait').style.display='none';showWho();$('#navDL').style.display=ME.admin?'':'none';$('#navTK').style.display=ME.admin?'':'none';return true}
+ if(!error&&tk&&tk.trang_thai==='da_duyet'){ME={email:em,admin:!!tk.la_quan_tri,sa:tk.vai_tro==='super_admin'};$('#wait').style.display='none';showWho();$('#navDL').style.display=ME.admin?'':'none';$('#navTK').style.display=ME.admin?'':'none';$('#navSB').style.display=ME.admin?'':'none';if(ME.admin)pendingBadge(true);return true}
  ME={email:em,admin:false};
  $('#wMsg').textContent=error?'Không kiểm tra được tài khoản: '+error.message
   :!/@daidung\.vn$/i.test(em)?'Tài khoản '+em+' không thuộc tên miền @daidung.vn nên không dùng được hệ thống. Bấm Đăng xuất rồi chọn tài khoản công ty.'
@@ -333,6 +334,8 @@ function showWho(){const w=$('#who');if(!w)return;$('#whoMail').textContent=ME.e
  const tick=()=>{const d=new Date(),o=-d.getTimezoneOffset(),h=Math.trunc(Math.abs(o)/60),m=Math.abs(o)%60;
   $('#whoTz').textContent=d.toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'})+' · GMT'+(o<0?'-':'+')+h+(m?':'+String(m).padStart(2,'0'):'')+(tz?' ('+tz+')':'')};
  tick();clearInterval(showWho._t);showWho._t=setInterval(tick,30000);w.style.display='block';$('#outBtn').style.display=''}
+function setBadge(n){const b=$('#bdTK');if(!b)return;b.textContent=n||'';b.style.display=n?'':'none'}
+async function pendingBadge(showToast){if(!ME.admin)return;const {count}=await SB.from('tai_khoan').select('id',{count:'exact',head:true}).eq('trang_thai','cho_duyet');setBadge(count||0);if(showToast&&count)toast('Có '+count+' tài khoản đang chờ duyệt (mục 4. Dữ liệu & tài khoản)',6000)}
 /* Nguồn tra cứu duy nhất: thư mục Bo_Phieu_Da_Tach_2026 trên Google Drive */
 const SRC_FOLDER='Bo_Phieu_Da_Tach_2026',SRC_FOLDER_ID='1Bebr1uEJqY_y2W2NEN2MMd66roD_VH_D';
 async function fetchPages(q0,total,P,onPage,key){key=key||'drive_id';const pages=Math.ceil(total/P),parts=new Array(pages);let next=0,done=0;
@@ -891,7 +894,7 @@ async function vData(sub){
   if(sub==='dup'){const U=await rpcAll('ds_trung_lap',{},'so_tep');dv.innerHTML=`<div class="notice">Cùng một số phiếu (cùng loại) xuất hiện ở nhiều tệp. Ô tra cứu tự ẩn bản trùng và giữ tệp đầy đủ nhất; hệ thống không tự xoá tệp – hãy đối chiếu rồi xử lý trên Drive.</div>`+(U.length?listTbl(['Số phiếu','Số tệp','Các tệp / thư mục'],U.map(x=>[x.so_phieu,+x.so_tep,x.cac_tep]),i=>goSearch(U[i].so_phieu)):'<div class="empty">Không có số phiếu trùng.</div>')}
   if(sub==='sync'){dv.innerHTML=`<div class="grid2"><div class="card"><h3 style="margin-top:0">Chỉ mục tra cứu trên máy chủ</h3><p>Dữ liệu mới nhất: <b>${esc(ls.get('lastSync','—'))}</b><br>Bảng tra cứu tính sẵn tự làm mới 10 phút/lần. Sau khi bổ sung chứng từ hoặc đồng bộ SAP có thể bấm làm mới ngay.</p><div class="row" style="margin-top:0"><button class="btn" id="dRef">Làm mới chỉ mục tra cứu ngay</button></div><div id="dRefS" class="sm" style="margin-top:8px"></div></div>
    <div class="card"><h3 style="margin-top:0">Google Drive → danh mục</h3><p>Quét 2 thư mục Bo_Phieu_Da_Tach_2026 và Bo_Phieu_Da_Tach_2025 (cả thư mục con), thêm các tệp PDF chưa có vào hệ thống. Lần quét gần nhất: <b>${esc(ls.get('driveSince',null)?new Date(ls.get('driveSince')).toLocaleString('vi-VN'):'chưa quét')}</b></p><div class="row" style="margin-top:0"><button class="btn ghost" id="dSync">Quét chứng từ mới trên Drive</button><button class="btn ghost" id="dFull">Quét toàn bộ thư mục</button></div><div id="dSyncS" class="sm" style="margin-top:8px"></div></div></div>`;
-   $('#dRef').onclick=async()=>{const b=$('#dRef');b.disabled=true;$('#dRefS').textContent='Đang gửi yêu cầu…';const r=await refreshIndex();$('#dRefS').textContent=r?(r.nen?'Máy chủ đang làm mới nền – khoảng 10–30 giây nữa tải lại trang để xem số liệu mới.':'Đã làm mới: '+fmt(r.tong)+' chứng từ.'):'';await loadMeta().catch(()=>{});b.disabled=false};
+   $('#dRef').onclick=async()=>{const b=$('#dRef');b.disabled=true;$('#dRefS').textContent='Đang gửi yêu cầu…';const r=await refreshIndex();$('#dRefS').textContent=r?(r.nen?'Máy chủ đang làm mới nền – khoảng 10–30 giây nữa bấm “Cập nhật dữ liệu mới” (mục 4) để xem số liệu mới.':'Đã làm mới: '+fmt(r.tong)+' chứng từ.'):'';await loadMeta().catch(()=>{});b.disabled=false};
    $('#dSync').onclick=()=>syncDrive(false);$('#dFull').onclick=()=>syncDrive(true)}
   if(sub==='log'){const L=ls.get('log',[]);dv.innerHTML=L.length?listTbl(['Thời gian','Hoạt động','Nội dung','Kết quả'],L.map(x=>[new Date(x.t).toLocaleString('vi-VN'),x.a,x.n,x.c])):'<div class="empty">Chưa có lịch sử tra cứu hoặc kết xuất trên trình duyệt này.</div>'}
  }catch(e){dv.innerHTML=`<div class="notice">Không tải được dữ liệu: ${esc(e.message)}</div>`}
@@ -952,6 +955,43 @@ async function push(rows,label){
  try{await sbSql(`insert into dong_bo_log(nguon,so_ban_ghi,so_loi,ghi_chu) values('app',${ok},${rows.length-ok},${sq(label)})`)}catch{}
  out.innerHTML=`<div class="notice ${ok===rows.length?'ok':''}">${label}: đã chuyển ${fmt(ok)}/${fmt(rows.length)} chứng từ.${ok<rows.length?' Một số lô bị lỗi – xem mục Kiểm tra dữ liệu lỗi.':''}</div>`;log('Supabase',label,ok);
 }
+async function vSupabase(){
+ $('#ttl').textContent='Dữ liệu & tài khoản';const {data:{user}}=await SB.auth.getUser();
+ $('#view').innerHTML=`<div class="grid2"><div class="card"><h3 style="margin-top:0">Tài khoản</h3><p>Đang đăng nhập: <b>${esc(user&&user.email)}</b></p><p class="sm">Vai trò: ${ME.sa?'Super Admin (toàn quyền hệ thống)':ME.admin?'Quản trị viên':'Đã duyệt'}</p><div class="row"><button class="btn ghost" id="reload">Cập nhật dữ liệu mới</button><button class="btn" id="logout">Đăng xuất</button></div></div>
+ ${ME.admin?`<div class="card"><h3 style="margin-top:0">Nguồn dữ liệu</h3><p>Dữ liệu lấy từ Supabase (dự án kho-an-ha-chung-tu), đọc từ thư mục Bo_Phieu_Da_Tach_2026 và Bo_Phieu_Da_Tach_2025 trên Google Drive${STATS&&STATS.trung?` (đã tự ẩn ${fmt(STATS.trung)} tệp trùng số phiếu, giữ bản đầy đủ nhất)`:''}. Trình duyệt không tải cả bảng: máy chủ tìm và trả về 50 phiếu mỗi trang. Việc quét Drive, chuyển dữ liệu và xuất PDF gộp được thực hiện trong bản nội bộ trên Claude.</p></div>`:''}</div>
+ ${ME.admin?'<h3 style="margin-top:22px">Duyệt tài khoản</h3><div id="tkBox"><div class="empty">Đang tải danh sách tài khoản…</div></div>':''}`;
+ $('#logout').onclick=async()=>{await SB.auth.signOut();try{indexedDB.deleteDatabase('ddk_kho')}catch{}location.reload()};
+ $('#reload').onclick=async()=>{const b=$('#reload');b.disabled=true;b.textContent='Đang cập nhật…';try{const r=await refreshIndex();await loadMeta();toast(r&&r.nen?'Máy chủ đang làm mới chỉ mục nền (10–30 giây). Số liệu hiện có đã được tải lại.':'Đã cập nhật dữ liệu mới nhất',6000)}catch(e){toast('Không cập nhật được: '+e.message,6000)}b.disabled=false;b.textContent='Cập nhật dữ liệu mới'};
+ if(ME.admin)renderAccounts();
+}
+async function renderAccounts(){
+ const box=$('#tkBox');if(!box)return;
+ const [r1,r2,r3]=await Promise.all([SB.from('tai_khoan').select('id,email,ho_ten,trang_thai,la_quan_tri,dang_ky_luc,duyet_luc,duyet_boi').order('dang_ky_luc',{ascending:false}),SB.from('cai_dat').select('tu_dong_duyet').maybeSingle(),SB.auth.getUser()]);
+ if(r1.error){box.innerHTML='<div class="notice">Không tải được danh sách tài khoản: '+esc(r1.error.message)+'</div>';return}
+ const me=r3.data&&r3.data.user&&r3.data.user.id,auto=!!(r2.data&&r2.data.tu_dong_duyet);
+ const TT={cho_duyet:'<span class="tag w">Chờ duyệt</span>',da_duyet:'<span class="tag g">Đã duyệt</span>',tu_choi:'<span class="tag">Từ chối</span>'};
+ const ord={cho_duyet:0,da_duyet:1,tu_choi:2},L=[...(r1.data||[])].sort((a,b)=>ord[a.trang_thai]-ord[b.trang_thai]);
+ const n=L.filter(x=>x.trang_thai==='cho_duyet').length;
+ const fdt=s=>s?new Date(s).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'}):'—';
+ box.innerHTML=`<div class="card" style="margin-bottom:12px"><label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="tkAuto" ${auto?'checked':''} style="margin-top:3px"><span><b>Tự động duyệt</b> mọi tài khoản Google @daidung.vn khi đăng nhập lần đầu</span></label><div class="sm" style="margin-top:6px">${auto?'Đang bật: người mới xem được dữ liệu ngay.':'Đang tắt: người mới phải chờ bạn bấm Duyệt.'} ${n?'Hiện có <b>'+n+'</b> tài khoản chờ duyệt.':'Không có tài khoản nào đang chờ.'}</div></div>`+
+  `<div style="overflow:auto"><table><thead><tr><th>Họ tên / Email</th><th>Trạng thái</th><th>Đăng ký</th><th>Người duyệt</th><th></th></tr></thead><tbody>`+
+  L.map(x=>{const self=x.id===me,b=[];
+   if(x.trang_thai!=='da_duyet')b.push(`<button class="btn" data-tk="${x.id}" data-st="da_duyet">Duyệt</button>`);
+   if(!self&&x.trang_thai!=='tu_choi')b.push(`<button class="btn ghost" data-tk="${x.id}" data-st="tu_choi">${x.trang_thai==='da_duyet'?'Khoá':'Từ chối'}</button>`);
+   if(!self&&x.trang_thai==='da_duyet')b.push(`<button class="btn ghost" data-tk="${x.id}" data-qt="${x.la_quan_tri?0:1}">${x.la_quan_tri?'Bỏ quyền quản trị':'Cấp quyền quản trị'}</button>`);
+   return `<tr><td><b>${esc(x.ho_ten||'—')}</b><div class="sm">${esc(x.email)}${self?' (bạn)':''}</div></td><td>${TT[x.trang_thai]||esc(x.trang_thai)}${x.la_quan_tri?' <span class="tag">Quản trị</span>':''}</td><td class="sm">${fdt(x.dang_ky_luc)}</td><td class="sm">${esc(x.duyet_boi||'—')}${x.duyet_luc?'<br>'+fdt(x.duyet_luc):''}</td><td><div class="row" style="margin:0;gap:6px;flex-wrap:nowrap">${b.join('')}</div></td></tr>`}).join('')+`</tbody></table></div>`;
+ $('#tkAuto').onchange=async e=>{const v=e.target.checked;
+  if(v&&!confirm('Bật tự động duyệt: mọi tài khoản Google @daidung.vn sẽ xem được dữ liệu ngay khi đăng nhập lần đầu. Tiếp tục?')){e.target.checked=false;return}
+  const {error}=await SB.from('cai_dat').update({tu_dong_duyet:v}).eq('id',true);
+  if(error){toast('Không lưu được: '+error.message);e.target.checked=!v}else{toast(v?'Đã bật tự động duyệt':'Đã tắt tự động duyệt');renderAccounts()}};
+ box.onclick=async e=>{const t=e.target.closest('button[data-tk]');if(!t)return;
+  const ch=t.dataset.st?{trang_thai:t.dataset.st}:{la_quan_tri:t.dataset.qt==='1'};
+  if(ch.trang_thai==='tu_choi'&&!confirm('Chặn tài khoản này xem dữ liệu?'))return;
+  t.disabled=true;const {error}=await SB.from('tai_khoan').update(ch).eq('id',t.dataset.tk);
+  toast(error?'Không cập nhật được: '+error.message:'Đã cập nhật tài khoản');renderAccounts()};
+ setBadge(n);
+}
+
 /* ---------- Hướng dẫn ---------- */
 /* ===== 6. Thống kê nhập liệu (chỉ quản trị viên) – đọc sheet "Trang tính6" của tệp 06. SCRIP CẢNH BÁO PR CHƯA NHẬP KHO ===== */
 const STK_ID='1tM4F7DFTLjPtyh0hoRw92lRZSiQ1IkXXvmPwI7zjp_U',STK_SHEET='Trang tính6';
@@ -1097,13 +1137,13 @@ function vGuide(){
  ['Lọc theo thời gian',`<ol><li>Ngày: <i>24/10/2025</i> → ra trọn tệp ngày kèm nút xuất bảng kê.</li><li>Tháng: <i>10/2025</i> hoặc <i>tháng 10 2025</i>. Năm: <i>2024</i>.</li><li>Có thể kết hợp: <i>phiếu xuất 12/2024 nhà ga</i>.</li><li>Dấu <span class="tag w">~</span> cạnh ngày nghĩa là ngày được suy từ số phiếu vì bản quét chưa đọc rõ.</li></ol>`],
  ['Lọc theo nhà cung cấp',`<ol><li>Gõ tên nhà cung cấp, ví dụ <i>Jotun</i>, <i>Messer</i>, <i>Metal One</i>.</li><li>Danh sách đầy đủ ở <b>Quản lý dữ liệu → Nhà cung cấp</b>.</li></ol>`],
  ['Tải và kết xuất hồ sơ',`<ol><li>Mở <b>2. Kết xuất chứng từ</b>, chọn kiểu: phiếu lẻ, dự án, ngày, tháng, năm, nhà cung cấp hoặc kết hợp.</li><li>Kiểm tra bảng xem trước, chọn định dạng: Excel bảng kê (có link từng tệp), CSV, JSON, danh sách link hoặc <b>trọn bộ PDF gốc (.zip)</b>.</li><li>Bấm <b>Kết xuất bộ chứng từ</b> và xác nhận lưu tệp. Tải PDF gốc cần cho phép trang dùng kết nối Google Drive.</li></ol>`],
- ['Đăng nhập & dữ liệu',`<ol><li>Bấm <b>Đăng nhập bằng Google</b> và chọn tài khoản công ty @daidung.vn.</li><li>Lần đầu đăng nhập, tài khoản chờ quản trị viên duyệt. Quản trị viên duyệt tài khoản trực tiếp trong Supabase (bảng <b>tai_khoan</b>).</li><li>Trang không tải toàn bộ chứng từ về máy: mỗi lần tra cứu, máy chủ Supabase tìm và trả về 50 phiếu/trang nên mở trang và tìm kiếm gần như tức thì.</li><li>Nút <b>Đăng xuất</b> ở góc trên bên phải. Quản trị viên có thêm mục 3, 6.</li></ol>`],];
+ ['Đăng nhập & dữ liệu',`<ol><li>Bấm <b>Đăng nhập bằng Google</b> và chọn tài khoản công ty @daidung.vn.</li><li>Lần đầu đăng nhập, tài khoản chờ quản trị viên duyệt. Quản trị viên duyệt ở mục <b>4. Dữ liệu &amp; tài khoản → Duyệt tài khoản</b>.</li><li>Trang không tải toàn bộ chứng từ về máy: mỗi lần tra cứu, máy chủ Supabase tìm và trả về 50 phiếu/trang nên mở trang và tìm kiếm gần như tức thì.</li><li>Nút <b>Đăng xuất</b> ở góc trên bên phải. Quản trị viên có thêm mục 3, 4, 6.</li></ol>`],['Chuyển dữ liệu sang Supabase (bản nội bộ trên Claude)',`<ol><li>Tạo dự án trên supabase.com (khuyên dùng region Singapore) và kết nối Supabase trong Claude.</li><li>Vào <b>4. Kết nối Supabase</b> → <b>Tải danh sách dự án</b> → chọn dự án → <b>Tạo / kiểm tra bảng</b>.</li><li>Bấm <b>Chuyển toàn bộ chứng từ</b>. Lần sau chỉ cần <b>Đồng bộ dữ liệu mới</b>.</li><li>Dùng <b>Kiểm tra dữ liệu đã chuyển</b> để so số lượng, <b>Kiểm tra dữ liệu lỗi</b> để chuyển lại lô lỗi, <b>Xuất báo cáo</b> để lưu tình trạng.</li></ol>`]];
  $('#view').innerHTML=`<div class="notice ok">Dữ liệu gốc trên Google Drive chỉ được đọc – hệ thống không di chuyển, sửa hay xoá tệp gốc.</div>`+G.map((g,i)=>`<details ${i?'':'open'}><summary>${g[0]}</summary><div class="bd">${g[1]}</div></details>`).join('');
 }
 
 /* ---------- Điều hướng ---------- */
-const VIEWS={'tra-cuu':vSearch,'ket-xuat':vExport,'du-lieu':()=>vData(),'huong-dan':vGuide,'thong-ke':vStats};
-function route(){let v=(location.hash||'#tra-cuu').slice(1);if((v==='du-lieu'||v==='thong-ke')&&!ME.admin)v='tra-cuu';const fn=VIEWS[v]||vSearch;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===(VIEWS[v]?v:'tra-cuu')));$('#side').classList.remove('open');if(READY)fn()}
+const VIEWS={'tra-cuu':vSearch,'ket-xuat':vExport,'du-lieu':()=>vData(),'supabase':vSupabase,'huong-dan':vGuide,'thong-ke':vStats};
+function route(){let v=(location.hash||'#tra-cuu').slice(1);if((v==='du-lieu'||v==='thong-ke'||v==='supabase')&&!ME.admin)v='tra-cuu';const fn=VIEWS[v]||vSearch;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===(VIEWS[v]?v:'tra-cuu')));$('#side').classList.remove('open');if(READY)fn()}
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(location.hash==='#'+b.dataset.v)route();else location.hash=b.dataset.v};
 addEventListener('hashchange',route);$('#burger').onclick=()=>$('#side').classList.toggle('open');
 $('#view').innerHTML='<div class="empty">Đang nạp danh mục chứng từ…</div>';
