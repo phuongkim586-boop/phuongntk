@@ -462,7 +462,7 @@ async function driveList(tk,q,fields,onPage){const out=[];let pt='';do{
 async function driveFolderMap(tk,onMsg){const map=new Map();
  for(const [fid,root] of DRIVE_FOLDERS){map.set(fid,root);const qq=[[fid,root]];
   while(qq.length){const [id,path]=qq.shift();onMsg&&onMsg('Đang đọc cây thư mục '+path+'…');
-   (await driveList(tk,`'${id}' in parents and trashed=false and mimeType='application/vnd.google-apps.folder'`,'id,name')).forEach(f=>{const pp=path+'/'+f.name;map.set(f.id,pp);qq.push([f.id,pp])})}}
+   (await driveList(tk,`'${id}' in parents and trashed=false and mimeType='application/vnd.google-apps.folder'`,'id,name')).forEach(f=>{if(SKIP_DIR.test(f.name))return;const pp=path+'/'+f.name;map.set(f.id,pp);qq.push([f.id,pp])})}}
  return map}
 async function addFromDrive(names,onMsg){
  const tk=await driveToken();if(!tk)throw new Error('Chưa cấp quyền đọc Google Drive');
@@ -922,7 +922,7 @@ async function syncDrive(full){
   for(const [fid,root] of DRIVE_FOLDERS){const qq=[[fid,root]];
    while(qq.length){const [id,path]=qq.shift();
     s.textContent=`Đang quét ${path}… đã thấy ${fmt(files.length)} tệp PDF${since?' mới':''}. Giữ nguyên tab này.`;
-    (await list(`'${id}' in parents and trashed=false and mimeType='application/vnd.google-apps.folder'`,'id,name')).forEach(f=>qq.push([f.id,path+'/'+f.name]));
+    (await list(`'${id}' in parents and trashed=false and mimeType='application/vnd.google-apps.folder'`,'id,name')).forEach(f=>{if(!SKIP_DIR.test(f.name))qq.push([f.id,path+'/'+f.name])});
     const base=files.length;(await driveList(tk,`'${id}' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'`+(since?` and createdTime > '${since}'`:''),'id,name,size,createdTime',n=>{s.textContent=`Đang quét ${path}… đã đọc ${fmt(base+n)} tệp${since?' mới':''}. Giữ nguyên tab này.`}))
      .filter(f=>/\.pdf$/i.test(f.name)).forEach(f=>files.push({id:f.id,ten:f.name,thu_muc:path,size:f.size||'',tao:f.createdTime||''}))}}
   let them=0,daco=0;
@@ -998,6 +998,8 @@ async function renderAccounts(){
 const STK_ID='1tM4F7DFTLjPtyh0hoRw92lRZSiQ1IkXXvmPwI7zjp_U',STK_SHEET='Trang tính6';
 /* Thư mục chứa phiếu đã scan/tách trên Drive (quét cả thư mục con) */
 const SCAN_FOLDERS=[SRC_FOLDER_ID];
+/* Thư mục chứa bản trùng / trang mồ côi do script tách chứng từ tạo ra: KHÔNG quét vào tra cứu */
+var SKIP_DIR=/^(_Can_kiem_tra|MO_COI)$/i;
 async function driveScanNames(tk,onProg){const names=new Set(),q=[...SCAN_FOLDERS],seen=new Set();let nf=0;
  while(q.length){const id=q.shift();if(seen.has(id))continue;seen.add(id);let pt='';
   do{const u='https://www.googleapis.com/drive/v3/files?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(id,name,mimeType)&q='+encodeURIComponent(`'${id}' in parents and trashed=false`)+(pt?'&pageToken='+pt:'');
