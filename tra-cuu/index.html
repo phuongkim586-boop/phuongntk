@@ -242,6 +242,7 @@ details.gp[open]{border-color:var(--red2);box-shadow:0 0 0 1px color-mix(in srgb
    <button data-v="du-lieu" id="navDL" style="display:none"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>3. QUẢN LÝ DỮ LIỆU<span class="bd" id="bdN">…</span></button>
    <button data-v="supabase" id="navSB" style="display:none"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>4. DỮ LIỆU &amp; TÀI KHOẢN<span class="bd" id="bdTK" style="display:none"></span></button>
    <button data-v="huong-dan"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h7M8 11h5"/></svg>5. HƯỚNG DẪN SỬ DỤNG</button>
+   <button data-v="tai-len" id="navUP" style="display:none"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v3h16v-3"/></svg>6. TẢI CHỨNG TỪ LÊN</button>
   </nav>
   <div class="sidefoot" id="sidefoot" style="display:none">Đang nạp danh mục chứng từ…</div>
  </aside>
@@ -320,7 +321,7 @@ let ME={email:'',admin:false};
 async function checkAccount(session){
  const em=session.user.email||'';
  const {data:tk,error}=await SB.from('tai_khoan').select('trang_thai,la_quan_tri,vai_tro').eq('id',session.user.id).maybeSingle();
- if(!error&&tk&&tk.trang_thai==='da_duyet'){ME={email:em,admin:!!tk.la_quan_tri,sa:tk.vai_tro==='super_admin'};$('#wait').style.display='none';showWho();$('#navDL').style.display=ME.admin?'':'none';$('#navSB').style.display=ME.admin?'':'none';if(ME.admin)pendingBadge(true);return true}
+ if(!error&&tk&&tk.trang_thai==='da_duyet'){ME={email:em,admin:!!tk.la_quan_tri,sa:tk.vai_tro==='super_admin'};$('#wait').style.display='none';showWho();$('#navDL').style.display=ME.admin?'':'none';$('#navSB').style.display=ME.admin?'':'none';$('#navUP').style.display=canUpload()?'':'none';if(ME.admin)pendingBadge(true);return true}
  ME={email:em,admin:false};
  $('#wMsg').textContent=error?'Không kiểm tra được tài khoản: '+error.message
   :!/@daidung\.vn$/i.test(em)?'Tài khoản '+em+' không thuộc tên miền @daidung.vn nên không dùng được hệ thống. Bấm Đăng xuất rồi chọn tài khoản công ty.'
@@ -1075,6 +1076,68 @@ async function addMissing(rows,onMsg){
  if(add.length){await refreshIndex();await loadMeta().catch(()=>{})}
  pushLog('Bổ sung chứng từ hợp lệ','Từ chỉ mục PDF',add.length);
  return {added:add.length,none,todo:todo.length}}
+/* ---------- Tải chứng từ lên Drive (chỉ một số tài khoản được chỉ định) ---------- */
+const UP_USERS=['phuongntk@daidung.vn','tranpn@daidung.vn','trangnt@daidung.vn','xuanbta@daidung.vn','chieulv@daidung.vn'];
+const UP_ROOT='1OTtmfSfW0iqsFxWPDqxxPapWou-x0nSN';/* thư mục "Năm 2026" → "Tháng N" → "Ngày DD" */
+function canUpload(){return !!(ME&&ME.email&&UP_USERS.includes(String(ME.email).toLowerCase()))}
+let UTOK={t:'',exp:0};
+async function uploadToken(){
+ if(UTOK.t&&Date.now()<UTOK.exp-60000)return UTOK.t;
+ try{if(!(window.google&&google.accounts&&google.accounts.oauth2))await lib('https://accounts.google.com/gsi/client')}catch{toast('Không tải được thư viện đăng nhập Google.');return ''}
+ return new Promise(ok=>{try{const c=google.accounts.oauth2.initTokenClient({client_id:G_CLIENT,scope:'https://www.googleapis.com/auth/drive',hint:ME.email||undefined,prompt:'',
+  callback:r=>{if(r&&r.access_token){UTOK={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};ok(r.access_token)}else{toast('Chưa cấp quyền ghi Google Drive nên chưa tải lên được.',6000);ok('')}},
+  error_callback:()=>{toast('Cửa sổ cấp quyền Google bị đóng hoặc bị chặn. Hãy cho phép cửa sổ bật lên rồi thử lại.',7000);ok('')}});c.requestAccessToken()}catch{ok('')}})}
+async function gApi(tok,url,opt){const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+tok,...((opt&&opt.headers)||{})}});if(!r.ok){let t='';try{t=await r.text()}catch{}throw new Error(r.status+' '+t.slice(0,200))}return r.json()}
+const qq=x=>String(x).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+async function findOrMakeFolder(tok,parent,name){
+ const q=`'${parent}' in parents and name='${qq(name)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+ const j=await gApi(tok,'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&fields=files(id,name)&q='+encodeURIComponent(q));
+ if(j.files&&j.files.length)return j.files[0].id;
+ const c=await gApi(tok,'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mimeType:'application/vnd.google-apps.folder',parents:[parent]})});
+ return c.id}
+async function putPdf(tok,parent,file){
+ const meta={name:file.name,parents:[parent],mimeType:'application/pdf'};
+ const fd=new FormData();fd.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));fd.append('file',file);
+ return gApi(tok,'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name',{method:'POST',body:fd})}
+function vUpload(){
+ if(!canUpload()){$('#view').innerHTML='<div class="card"><div class="empty">Tài khoản này chưa được cấp quyền tải chứng từ lên.</div></div>';return}
+ const now=new Date(),y=now.getFullYear(),m=now.getMonth()+1,d=now.getDate();
+ const opt=(n,sel,lab)=>`<option value="${n}"${n===sel?' selected':''}>${lab(n)}</option>`;
+ $('#ttl').textContent='Tải chứng từ lên';
+ $('#view').innerHTML=`<div class="card"><h3 style="margin-top:0">Tải chứng từ PDF lên Google Drive</h3>
+ <p class="sm">Tệp được lưu vào thư mục <b>Năm ${y} › Tháng › Ngày</b> theo ngày bạn chọn (thư mục chưa có sẽ được tạo tự động). Tối đa 10 tệp PDF mỗi lần.</p>
+ <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">
+  <label>Tháng<br><select id="upM">${Array.from({length:12},(_,i)=>opt(i+1,m,n=>'Tháng '+n)).join('')}</select></label>
+  <label>Ngày<br><select id="upD">${Array.from({length:31},(_,i)=>opt(i+1,d,n=>'Ngày '+String(n).padStart(2,'0'))).join('')}</select></label>
+  <label>Năm<br><select id="upY"><option value="${y}">${y}</option></select></label>
+ </div>
+ <p style="margin:14px 0 6px"><input type="file" id="upF" accept="application/pdf,.pdf" multiple></p>
+ <p class="sm" id="upI">Chưa chọn tệp.</p>
+ <div class="row"><button type="button" class="btn" id="upGo" disabled>Tải lên chứng từ</button></div>
+ <div id="upS" class="sm" style="margin-top:12px;line-height:1.7"></div></div>`;
+ const F=$('#upF'),go=$('#upGo');
+ const pick=()=>{let fs=[...F.files].filter(f=>/\.pdf$/i.test(f.name));const bad=F.files.length-fs.length;let over=0;if(fs.length>10){over=fs.length-10;fs=fs.slice(0,10)}
+  F._fs=fs;$('#upI').textContent=fs.length?`Đã chọn ${fs.length} tệp PDF.`+(bad?` Bỏ ${bad} tệp không phải PDF.`:'')+(over?` Chỉ lấy 10 tệp đầu, bỏ ${over} tệp.`:''):'Chưa chọn tệp PDF nào.';go.disabled=!fs.length};
+ F.onchange=pick;
+ go.onclick=async()=>{const fs=F._fs||[];if(!fs.length)return;go.disabled=true;const S=$('#upS');S.textContent='Đang xin quyền Google Drive…';
+  const tok=await uploadToken();if(!tok){S.textContent='Chưa có quyền ghi Google Drive. Bấm lại và chọn "Cho phép".';go.disabled=false;return}
+  const M=+$('#upM').value,D=+$('#upD').value,Y=+$('#upY').value;
+  if(new Date(Y,M-1,D).getDate()!==D){S.textContent='Ngày đã chọn không tồn tại trong tháng này.';go.disabled=false;return}
+  let ok=0,skip=0,err=0;const lines=[];const show=()=>{S.innerHTML=`Đã xử lý ${ok+skip+err}/${fs.length} · Thành công ${ok} · Trùng tên ${skip} · Lỗi ${err}<br>`+lines.join('<br>')};
+  try{
+   const fm=await findOrMakeFolder(tok,UP_ROOT,'Tháng '+M);
+   const fd=await findOrMakeFolder(tok,fm,'Ngày '+String(D).padStart(2,'0'));
+   const ex=await gApi(tok,'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=1000&fields=files(name)&q='+encodeURIComponent(`'${fd}' in parents and trashed=false`));
+   const have=new Set((ex.files||[]).map(x=>x.name.toLowerCase()));
+   for(const f of fs){
+    if(have.has(f.name.toLowerCase())){skip++;lines.push('⚠ '+esc(f.name)+' đã có trong thư mục, bỏ qua');show();continue}
+    try{await putPdf(tok,fd,f);ok++;have.add(f.name.toLowerCase());lines.push('✓ '+esc(f.name))}catch(e){err++;lines.push('✗ '+esc(f.name)+' — '+esc(String(e.message).slice(0,140)))}
+    show()}
+   log('Tải chứng từ lên',`Ngày ${String(D).padStart(2,'0')}/${M}/${Y}`,ok);
+   S.insertAdjacentHTML('beforeend',`<br><b>Xong.</b> Thư mục: Năm ${Y} › Tháng ${M} › Ngày ${String(D).padStart(2,'0')}. <a href="https://drive.google.com/drive/folders/${fd}" target="_blank" rel="noopener">Mở thư mục trên Drive</a>`);
+  }catch(e){const m2=String(e.message);S.textContent='Không tải lên được: '+(/^40[34]/.test(m2)?'tài khoản của bạn chưa có quyền thêm tệp vào thư mục Năm '+Y+' trên Drive. Nhờ chủ thư mục chia sẻ quyền Người chỉnh sửa. ':'')+m2.slice(0,200)}
+  F.value='';F._fs=[];$('#upI').textContent='Chưa chọn tệp.';go.disabled=true}
+}
 function vGuide(){
  $('#ttl').textContent='Hướng dẫn sử dụng';
  const G=[['Tra cứu một phiếu lẻ',`<ol><li>Mở <b>1. Tra cứu chứng từ</b>.</li><li>Gõ số phiếu đầy đủ (PX25/10-3836, PX25_10-3836, 4900088403) hoặc chỉ 4–5 số cuối (03836).</li><li>Bấm <b>Tra cứu</b> hoặc Enter. Nếu chỉ có một kết quả, cửa sổ <b>trọn bộ hồ sơ</b> tự mở.</li></ol>`],
@@ -1090,8 +1153,8 @@ function vGuide(){
 }
 
 /* ---------- Điều hướng ---------- */
-const VIEWS={'tra-cuu':vSearch,'ket-xuat':vExport,'du-lieu':()=>vData(),'supabase':vSupabase,'huong-dan':vGuide};
-function route(){let v=(location.hash||'#tra-cuu').slice(1);if((v==='du-lieu'||v==='supabase')&&!ME.admin)v='tra-cuu';const fn=VIEWS[v]||vSearch;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===(VIEWS[v]?v:'tra-cuu')));$('#side').classList.remove('open');if(READY)fn()}
+const VIEWS={'tra-cuu':vSearch,'ket-xuat':vExport,'du-lieu':()=>vData(),'supabase':vSupabase,'huong-dan':vGuide,'tai-len':vUpload};
+function route(){let v=(location.hash||'#tra-cuu').slice(1);if((v==='du-lieu'||v==='supabase')&&!ME.admin)v='tra-cuu';if(v==='tai-len'&&!canUpload())v='tra-cuu';const fn=VIEWS[v]||vSearch;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===(VIEWS[v]?v:'tra-cuu')));$('#side').classList.remove('open');if(READY)fn()}
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(location.hash==='#'+b.dataset.v)route();else location.hash=b.dataset.v};
 addEventListener('hashchange',route);$('#burger').onclick=()=>$('#side').classList.toggle('open');
 $('#view').innerHTML='<div class="empty">Đang nạp danh mục chứng từ…</div>';
