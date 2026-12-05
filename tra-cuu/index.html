@@ -1115,7 +1115,8 @@ function vUpload(){
  <p class="sm" id="upI">Chưa chọn tệp.</p>
  <div style="overflow:auto"><table id="upT" style="display:none"><thead><tr><th style="width:36px">#</th><th>Tên tệp (sửa được)</th><th style="width:90px">Dung lượng</th><th style="width:230px">Trạng thái</th><th style="width:60px"></th></tr></thead><tbody></tbody></table></div>
  <div class="row" style="margin-top:12px"><button type="button" class="btn" id="upGo" disabled>Tải lên chứng từ</button><button type="button" class="btn ghost" id="upClr" disabled>Xoá danh sách</button></div>
- <div id="upS" class="sm" style="margin-top:12px;line-height:1.7"></div></div>`;
+ <div id="upS" class="sm" style="margin-top:12px;line-height:1.7"></div></div>
+ <div class="card" id="upL" style="margin-top:14px"></div>`;
  const F=$('#upF'),go=$('#upGo'),clr=$('#upClr'),T=$('#upT'),TB=T.querySelector('tbody');
  let L=[],busy=false,link='';
  const fsz=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
@@ -1156,7 +1157,58 @@ function vUpload(){
    log('Tải chứng từ lên',`Ngày ${String(D).padStart(2,'0')}/${M}/${Y}`,n);
    S.innerHTML=`<b>${bad?'Chưa xong':'Xong'}:</b> thành công ${ok}/${L.length} tệp`+(bad?` · ${bad} tệp chưa tải (sửa tên rồi bấm "Tải lại").`:'.')+` Thư mục: Năm ${Y} › Tháng ${M} › Ngày ${String(D).padStart(2,'0')}. <a href="${link}" target="_blank" rel="noopener">Mở thư mục trên Drive</a>`;
   }catch(e){const m2=String(e.message);S.textContent='Không tải lên được: '+(/^40[34]/.test(m2)?'tài khoản của bạn chưa có quyền thêm tệp vào thư mục Năm '+Y+' trên Drive. Nhờ chủ thư mục chia sẻ quyền Người chỉnh sửa. ':'')+m2.slice(0,200);L.forEach(r=>{if(r.st==='dang')r.st='cho'})}
-  busy=false;draw()}
+  busy=false;draw();loadList()}
+
+ /* ----- Danh sách tệp đã có trong thư mục ngày đang chọn ----- */
+ const LF='https://www.googleapis.com/drive/v3/files';
+ let DL=[],DLsel=new Set(),DLfolder='',DLmsg='';
+ const sel=()=>({M:+$('#upM').value,D:+$('#upD').value,Y:+$('#upY').value});
+ const dstr=()=>{const{M,D,Y}=sel();return String(D).padStart(2,'0')+'/'+String(M).padStart(2,'0')+'/'+Y};
+ const fdt=t=>{try{return new Date(t).toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch{return ''}};
+ async function findFolder(tok,parent,name){const q=`'${parent}' in parents and name='${qq(name)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const j=await gApi(tok,LF+'?supportsAllDrives=true&includeItemsFromAllDrives=true&fields=files(id)&q='+encodeURIComponent(q));return j.files&&j.files[0]?j.files[0].id:''}
+ async function loadList(ask){
+  const box=$('#upL');if(!box)return;
+  let tok=UTOK.t&&Date.now()<UTOK.exp-60000?UTOK.t:'';
+  if(!tok&&ask)tok=await uploadToken();
+  if(!tok){DL=[];drawList('need');return}
+  drawList('load');
+  try{const{M,D}=sel();const fm=await findFolder(tok,UP_ROOT,'Tháng '+M);const fd=fm?await findFolder(tok,fm,'Ngày '+String(D).padStart(2,'0')):'';DLfolder=fd;DLsel=new Set();
+   if(!fd){DL=[];drawList('none');return}
+   const j=await gApi(tok,LF+'?supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=1000&orderBy=createdTime desc&fields=files(id,name,size,createdTime,webViewLink,owners(emailAddress),lastModifyingUser(emailAddress))&q='+encodeURIComponent(`'${fd}' in parents and trashed=false and mimeType='application/pdf'`));
+   DL=j.files||[];drawList('ok')}catch(e){DL=[];DLmsg=String(e.message).slice(0,160);drawList('err')}}
+ function drawList(st){
+  const box=$('#upL');if(!box)return;
+  const head=`<p class="lbl" style="margin:0;color:var(--red,#a3141c);font-weight:700;font-size:12px">PDF DOCUMENTS</p><h3 style="margin:2px 0 10px">FILE PDF NGÀY ${dstr()}</h3>`;
+  if(st==='need'){box.innerHTML=head+'<p class="sm">Bấm để xem các tệp đã có trong thư mục ngày này (cần cấp quyền Google Drive).</p><button type="button" class="btn" id="dlGo">Xem danh sách tệp</button>';$('#dlGo').onclick=()=>loadList(true);return}
+  if(st==='load'){box.innerHTML=head+'<div class="empty">Đang tải danh sách…</div>';return}
+  if(st==='none'){box.innerHTML=head+'<div class="empty">Chưa có thư mục cho ngày này (sẽ tự tạo khi tải lên).</div>';return}
+  if(st==='err'){box.innerHTML=head+'<div class="empty">Không tải được danh sách: '+esc(DLmsg)+'</div><button type="button" class="btn ghost" id="dlRe">Thử lại</button>';$('#dlRe').onclick=()=>loadList(true);return}
+  const all=DL.length&&DL.every(f=>DLsel.has(f.id));
+  box.innerHTML=head+`<div class="row" style="justify-content:space-between;margin:0 0 8px"><span class="sm">${DL.length} file${DLsel.size?` · đã chọn ${DLsel.size}`:''}</span><span><button type="button" class="mini" id="dlRe">Tải lại</button> <button type="button" class="mini" id="dlDelSel" ${DLsel.size?'':'disabled'} style="color:#c00">Xóa các tệp đã chọn</button></span></div>
+  <div style="overflow:auto"><table><thead><tr><th style="width:34px"><input type="checkbox" id="dlAll" ${all?'checked':''}></th><th>TÊN CHỨNG TỪ</th><th>DUNG LƯỢNG</th><th>SỐ TRANG KHỚP</th><th>NGÀY CHỨNG TỪ</th><th>NGÀY TẢI LÊN</th><th>NGƯỜI TẢI</th><th>OCR</th><th>THAO TÁC</th></tr></thead><tbody>`+
+  (DL.length?DL.map(f=>`<tr><td><input type="checkbox" class="dlC" data-id="${f.id}" ${DLsel.has(f.id)?'checked':''}></td><td><b>${esc(f.name)}</b><br><span class="sm" style="opacity:.6">${esc(f.id)}</span></td><td>${f.size?fsz(+f.size):'—'}</td><td>—</td><td>—</td><td>${esc(fdt(f.createdTime))}</td><td>${esc((f.owners&&f.owners[0]&&f.owners[0].emailAddress)||(f.lastModifyingUser&&f.lastModifyingUser.emailAddress)||'')}</td><td><span style="background:#fff0c7;color:#8a5a00;border-radius:12px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap">Chờ OCR</span></td><td style="white-space:nowrap"><button type="button" class="mini dlV" data-id="${f.id}">Xem trực tiếp</button> <a class="mini" style="text-decoration:none;display:inline-block" href="${esc(f.webViewLink||'#')}" target="_blank" rel="noopener">Mở Drive</a> <button type="button" class="mini dlR" data-id="${f.id}">Đổi tên</button> <button type="button" class="mini dlD" data-id="${f.id}" style="color:#c00">Xóa</button></td></tr>`).join(''):'<tr><td colspan="9" class="empty">Thư mục này chưa có tệp PDF.</td></tr>')+'</tbody></table></div>';
+  $('#dlRe').onclick=()=>loadList(true);
+  $('#dlAll').onchange=e=>{DLsel=e.target.checked?new Set(DL.map(f=>f.id)):new Set();drawList('ok')};
+  box.querySelectorAll('.dlC').forEach(c=>c.onchange=()=>{c.checked?DLsel.add(c.dataset.id):DLsel.delete(c.dataset.id);drawList('ok')});
+  box.querySelectorAll('.dlV').forEach(b=>b.onclick=()=>viewFile(b.dataset.id));
+  box.querySelectorAll('.dlR').forEach(b=>b.onclick=()=>renameFile(b.dataset.id));
+  box.querySelectorAll('.dlD').forEach(b=>b.onclick=()=>trashFiles([b.dataset.id]));
+  $('#dlDelSel').onclick=()=>trashFiles([...DLsel])}
+ async function viewFile(id){const w=window.open('','_blank');
+  try{const tok=await uploadToken();const r=await fetch(LF+'/'+id+'?alt=media&supportsAllDrives=true',{headers:{Authorization:'Bearer '+tok}});if(!r.ok)throw new Error(r.status);const u=URL.createObjectURL(await r.blob());if(w)w.location=u;else location.href=u}
+  catch(e){if(w)w.close();toast('Không mở được tệp: '+e.message,5000)}}
+ async function renameFile(id){const f=DL.find(x=>x.id===id);if(!f)return;let v=prompt('Tên mới của tệp:',f.name);if(v==null)return;v=v.replace(/[\\/:*?"<>|]/g,'').trim();if(!v||v===f.name)return;if(!/\.pdf$/i.test(v))v+='.pdf';
+  if(DL.some(x=>x.id!==id&&x.name.toLowerCase()===v.toLowerCase())){toast('Đã có tệp trùng tên "'+v+'" trong thư mục này.',5000);return}
+  try{const tok=await uploadToken();await gApi(tok,LF+'/'+id+'?supportsAllDrives=true&fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:v})});f.name=v;drawList('ok');toast('Đã đổi tên thành '+v)}
+  catch(e){toast('Không đổi tên được: '+String(e.message).slice(0,140),6000)}}
+ async function trashFiles(ids){const names=ids.map(i=>(DL.find(x=>x.id===i)||{}).name).filter(Boolean);
+  if(!confirm(`Chuyển ${ids.length} tệp vào thùng rác Google Drive?\n\n`+names.slice(0,8).join('\n')+(names.length>8?'\n…':'')))return;
+  const tok=await uploadToken();if(!tok)return;let ok=0,bad=[];
+  for(const i of ids){try{await gApi(tok,LF+'/'+i+'?supportsAllDrives=true&fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})});ok++;DL=DL.filter(x=>x.id!==i);DLsel.delete(i)}catch(e){bad.push((DL.find(x=>x.id===i)||{}).name||i)}}
+  drawList('ok');toast(`Đã chuyển ${ok} tệp vào thùng rác`+(bad.length?`; ${bad.length} tệp không xóa được (không đủ quyền): `+bad.slice(0,3).join(', '):''),7000);log('Xóa chứng từ trên Drive',dstr(),ok)}
+ $('#upM').onchange=$('#upD').onchange=()=>loadList(false);
+ drawList('need');if(UTOK.t)loadList(false)
 }
 function vGuide(){
  $('#ttl').textContent='Hướng dẫn sử dụng';
