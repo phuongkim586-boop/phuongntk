@@ -1105,7 +1105,7 @@ function vUpload(){
  const opt=(n,sel,lab)=>`<option value="${n}"${n===sel?' selected':''}>${lab(n)}</option>`;
  $('#ttl').textContent='Tải chứng từ lên';
  $('#view').innerHTML=`<div class="card"><h3 style="margin-top:0">Tải chứng từ PDF lên Google Drive</h3>
- <p class="sm">Tệp được lưu vào thư mục <b>Năm ${y} › Tháng › Ngày</b> theo ngày bạn chọn (thư mục chưa có sẽ được tạo tự động). Tối đa 10 tệp PDF mỗi lần.</p>
+ <p class="sm">Tệp được lưu vào thư mục <b>Năm ${y} › Tháng › Ngày</b> theo ngày bạn chọn (thư mục chưa có sẽ được tạo tự động). Tối đa 10 tệp PDF mỗi lần. Có thể sửa tên tệp trong bảng trước khi tải.</p>
  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">
   <label>Tháng<br><select id="upM">${Array.from({length:12},(_,i)=>opt(i+1,m,n=>'Tháng '+n)).join('')}</select></label>
   <label>Ngày<br><select id="upD">${Array.from({length:31},(_,i)=>opt(i+1,d,n=>'Ngày '+String(n).padStart(2,'0'))).join('')}</select></label>
@@ -1113,30 +1113,50 @@ function vUpload(){
  </div>
  <p style="margin:14px 0 6px"><input type="file" id="upF" accept="application/pdf,.pdf" multiple></p>
  <p class="sm" id="upI">Chưa chọn tệp.</p>
- <div class="row"><button type="button" class="btn" id="upGo" disabled>Tải lên chứng từ</button></div>
+ <div style="overflow:auto"><table id="upT" style="display:none"><thead><tr><th style="width:36px">#</th><th>Tên tệp (sửa được)</th><th style="width:90px">Dung lượng</th><th style="width:230px">Trạng thái</th><th style="width:60px"></th></tr></thead><tbody></tbody></table></div>
+ <div class="row" style="margin-top:12px"><button type="button" class="btn" id="upGo" disabled>Tải lên chứng từ</button><button type="button" class="btn ghost" id="upClr" disabled>Xoá danh sách</button></div>
  <div id="upS" class="sm" style="margin-top:12px;line-height:1.7"></div></div>`;
- const F=$('#upF'),go=$('#upGo');
- const pick=()=>{let fs=[...F.files].filter(f=>/\.pdf$/i.test(f.name));const bad=F.files.length-fs.length;let over=0;if(fs.length>10){over=fs.length-10;fs=fs.slice(0,10)}
-  F._fs=fs;$('#upI').textContent=fs.length?`Đã chọn ${fs.length} tệp PDF.`+(bad?` Bỏ ${bad} tệp không phải PDF.`:'')+(over?` Chỉ lấy 10 tệp đầu, bỏ ${over} tệp.`:''):'Chưa chọn tệp PDF nào.';go.disabled=!fs.length};
- F.onchange=pick;
- go.onclick=async()=>{const fs=F._fs||[];if(!fs.length)return;go.disabled=true;const S=$('#upS');S.textContent='Đang xin quyền Google Drive…';
-  const tok=await uploadToken();if(!tok){S.textContent='Chưa có quyền ghi Google Drive. Bấm lại và chọn "Cho phép".';go.disabled=false;return}
+ const F=$('#upF'),go=$('#upGo'),clr=$('#upClr'),T=$('#upT'),TB=T.querySelector('tbody');
+ let L=[],busy=false,link='';
+ const fsz=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+ const stTxt=r=>({cho:'Chờ tải lên',dang:'⏳ Đang tải…',ok:'✓ Đã tải lên thành công',trung:'⚠ Trùng tên trong thư mục',loi:'✗ Lỗi: '+(r.msg||'')})[r.st]||'';
+ const stCol=r=>({ok:'#0a7d32',loi:'#c00',trung:'#b26a00',dang:'#06c'})[r.st]||'inherit';
+ function draw(){
+  T.style.display=L.length?'':'none';
+  TB.innerHTML=L.map((r,i)=>`<tr data-i="${i}"><td>${i+1}</td><td><input type="text" class="upN" data-i="${i}" value="${esc(r.name)}" ${busy||r.st==='ok'?'disabled':''} style="width:100%;min-width:220px"></td><td>${fsz(r.f.size)}</td><td style="color:${stCol(r)};font-weight:600">${esc(stTxt(r))}</td><td>${busy||r.st==='ok'?'':`<button type="button" class="mini upX" data-i="${i}" title="Bỏ tệp này">✕</button>`}</td></tr>`).join('');
+  const wait=L.filter(r=>r.st!=='ok').length;
+  go.disabled=busy||!wait;clr.disabled=busy||!L.length;
+  go.textContent=L.some(r=>r.st==='loi'||r.st==='trung')&&wait?'Tải lại các tệp chưa xong':'Tải lên chứng từ';
+  TB.querySelectorAll('.upN').forEach(inp=>inp.onchange=()=>{const r=L[+inp.dataset.i];let v=inp.value.replace(/[\\/:*?"<>|]/g,'').trim();if(!v)v=r.f.name;if(!/\.pdf$/i.test(v))v+='.pdf';r.name=v;if(r.st==='trung'||r.st==='loi')r.st='cho';draw()});
+  TB.querySelectorAll('.upX').forEach(b=>b.onclick=()=>{L.splice(+b.dataset.i,1);draw()})}
+ F.onchange=()=>{const all=[...F.files];let fs=all.filter(f=>/\.pdf$/i.test(f.name));const bad=all.length-fs.length;let over=0;
+  const room=10-L.length;if(fs.length>room){over=fs.length-room;fs=fs.slice(0,Math.max(room,0))}
+  fs.forEach(f=>L.push({f,name:f.name,st:'cho',msg:''}));F.value='';
+  $('#upI').textContent=(L.length?`Đã chọn ${L.length} tệp PDF.`:'Chưa chọn tệp PDF nào.')+(bad?` Bỏ ${bad} tệp không phải PDF.`:'')+(over?` Vượt giới hạn 10 tệp, bỏ ${over} tệp.`:'');draw()};
+ clr.onclick=()=>{L=[];$('#upI').textContent='Chưa chọn tệp.';$('#upS').textContent='';draw()};
+ go.onclick=async()=>{const todo=L.filter(r=>r.st!=='ok');if(!todo.length)return;busy=true;draw();const S=$('#upS');S.textContent='Đang xin quyền Google Drive…';
+  const tok=await uploadToken();if(!tok){S.textContent='Chưa có quyền ghi Google Drive. Bấm lại và chọn "Cho phép".';busy=false;draw();return}
   const M=+$('#upM').value,D=+$('#upD').value,Y=+$('#upY').value;
-  if(new Date(Y,M-1,D).getDate()!==D){S.textContent='Ngày đã chọn không tồn tại trong tháng này.';go.disabled=false;return}
-  let ok=0,skip=0,err=0;const lines=[];const show=()=>{S.innerHTML=`Đã xử lý ${ok+skip+err}/${fs.length} · Thành công ${ok} · Trùng tên ${skip} · Lỗi ${err}<br>`+lines.join('<br>')};
+  if(new Date(Y,M-1,D).getDate()!==D){S.textContent='Ngày đã chọn không tồn tại trong tháng này.';busy=false;draw();return}
   try{
+   S.textContent='Đang chuẩn bị thư mục…';
    const fm=await findOrMakeFolder(tok,UP_ROOT,'Tháng '+M);
    const fd=await findOrMakeFolder(tok,fm,'Ngày '+String(D).padStart(2,'0'));
+   link='https://drive.google.com/drive/folders/'+fd;
    const ex=await gApi(tok,'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=1000&fields=files(name)&q='+encodeURIComponent(`'${fd}' in parents and trashed=false`));
    const have=new Set((ex.files||[]).map(x=>x.name.toLowerCase()));
-   for(const f of fs){
-    if(have.has(f.name.toLowerCase())){skip++;lines.push('⚠ '+esc(f.name)+' đã có trong thư mục, bỏ qua');show();continue}
-    try{await putPdf(tok,fd,f);ok++;have.add(f.name.toLowerCase());lines.push('✓ '+esc(f.name))}catch(e){err++;lines.push('✗ '+esc(f.name)+' — '+esc(String(e.message).slice(0,140)))}
-    show()}
-   log('Tải chứng từ lên',`Ngày ${String(D).padStart(2,'0')}/${M}/${Y}`,ok);
-   S.insertAdjacentHTML('beforeend',`<br><b>Xong.</b> Thư mục: Năm ${Y} › Tháng ${M} › Ngày ${String(D).padStart(2,'0')}. <a href="https://drive.google.com/drive/folders/${fd}" target="_blank" rel="noopener">Mở thư mục trên Drive</a>`);
-  }catch(e){const m2=String(e.message);S.textContent='Không tải lên được: '+(/^40[34]/.test(m2)?'tài khoản của bạn chưa có quyền thêm tệp vào thư mục Năm '+Y+' trên Drive. Nhờ chủ thư mục chia sẻ quyền Người chỉnh sửa. ':'')+m2.slice(0,200)}
-  F.value='';F._fs=[];$('#upI').textContent='Chưa chọn tệp.';go.disabled=true}
+   L.filter(r=>r.st==='ok').forEach(r=>have.add(r.name.toLowerCase()));
+   let n=0;
+   for(const r of todo){
+    if(have.has(r.name.toLowerCase())){r.st='trung';draw();continue}
+    r.st='dang';draw();
+    try{const nf=r.name===r.f.name?r.f:new File([r.f],r.name,{type:'application/pdf'});await putPdf(tok,fd,nf);r.st='ok';have.add(r.name.toLowerCase());n++}catch(e){r.st='loi';r.msg=String(e.message).slice(0,120)}
+    draw()}
+   const ok=L.filter(r=>r.st==='ok').length,bad=L.length-ok;
+   log('Tải chứng từ lên',`Ngày ${String(D).padStart(2,'0')}/${M}/${Y}`,n);
+   S.innerHTML=`<b>${bad?'Chưa xong':'Xong'}:</b> thành công ${ok}/${L.length} tệp`+(bad?` · ${bad} tệp chưa tải (sửa tên rồi bấm "Tải lại").`:'.')+` Thư mục: Năm ${Y} › Tháng ${M} › Ngày ${String(D).padStart(2,'0')}. <a href="${link}" target="_blank" rel="noopener">Mở thư mục trên Drive</a>`;
+  }catch(e){const m2=String(e.message);S.textContent='Không tải lên được: '+(/^40[34]/.test(m2)?'tài khoản của bạn chưa có quyền thêm tệp vào thư mục Năm '+Y+' trên Drive. Nhờ chủ thư mục chia sẻ quyền Người chỉnh sửa. ':'')+m2.slice(0,200);L.forEach(r=>{if(r.st==='dang')r.st='cho'})}
+  busy=false;draw()}
 }
 function vGuide(){
  $('#ttl').textContent='Hướng dẫn sử dụng';
