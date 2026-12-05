@@ -1098,7 +1098,7 @@ async function findOrMakeFolder(tok,parent,name){
 async function putPdf(tok,parent,file){
  const meta={name:file.name,parents:[parent],mimeType:'application/pdf'};
  const fd=new FormData();fd.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));fd.append('file',file);
- return gApi(tok,'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name',{method:'POST',body:fd})}
+ return gApi(tok,'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink,createdTime',{method:'POST',body:fd})}
 function vUpload(){
  if(!canUpload()){$('#view').innerHTML='<div class="card"><div class="empty">Tài khoản này chưa được cấp quyền tải chứng từ lên.</div></div>';return}
  const now=new Date(),y=now.getFullYear(),m=now.getMonth()+1,d=now.getDate();
@@ -1113,7 +1113,7 @@ function vUpload(){
  </div>
  <p style="margin:14px 0 6px"><input type="file" id="upF" accept="application/pdf,.pdf" multiple></p>
  <p class="sm" id="upI">Chưa chọn tệp.</p>
- <div style="overflow:auto"><table id="upT" style="display:none"><thead><tr><th style="width:36px">#</th><th>Tên tệp (sửa được)</th><th style="width:90px">Dung lượng</th><th style="width:230px">Trạng thái</th><th style="width:60px"></th></tr></thead><tbody></tbody></table></div>
+ <div style="overflow:auto"><table id="upT" style="display:none"><thead><tr><th style="width:34px">#</th><th>TÊN CHỨNG TỪ (sửa được)</th><th>DUNG LƯỢNG</th><th>SỐ TRANG KHỚP</th><th>NGÀY CHỨNG TỪ</th><th>NGÀY TẢI LÊN</th><th>NGƯỜI TẢI</th><th>TRẠNG THÁI</th><th>OCR</th><th>THAO TÁC</th></tr></thead><tbody></tbody></table></div>
  <div class="row" style="margin-top:12px"><button type="button" class="btn" id="upGo" disabled>Tải lên chứng từ</button><button type="button" class="btn ghost" id="upClr" disabled>Xoá danh sách</button></div>
  <div id="upS" class="sm" style="margin-top:12px;line-height:1.7"></div></div>
  <div class="card" id="upL" style="margin-top:14px"></div>`;
@@ -1124,12 +1124,14 @@ function vUpload(){
  const stCol=r=>({ok:'#0a7d32',loi:'#c00',trung:'#b26a00',dang:'#06c'})[r.st]||'inherit';
  function draw(){
   T.style.display=L.length?'':'none';
-  TB.innerHTML=L.map((r,i)=>`<tr data-i="${i}"><td>${i+1}</td><td><input type="text" class="upN" data-i="${i}" value="${esc(r.name)}" ${busy||r.st==='ok'?'disabled':''} style="width:100%;min-width:220px"></td><td>${fsz(r.f.size)}</td><td style="color:${stCol(r)};font-weight:600">${esc(stTxt(r))}</td><td>${busy||r.st==='ok'?'':`<button type="button" class="mini upX" data-i="${i}" title="Bỏ tệp này">✕</button>`}</td></tr>`).join('');
+  TB.innerHTML=L.map((r,i)=>{const fix=busy||r.st==='ok';return `<tr data-i="${i}"><td>${i+1}</td><td><input type="text" class="upN" data-i="${i}" value="${esc(r.name)}" ${fix?'disabled':''} style="width:100%;min-width:200px">${r.id?`<br><span class="sm" style="opacity:.6">${esc(r.id)}</span>`:''}</td><td>${fsz(r.f.size)}</td><td>—</td><td>—</td><td>${esc(r.up||'')}</td><td>${esc(ME.email||'')}</td><td style="color:${stCol(r)};font-weight:600">${esc(stTxt(r))}</td><td>${r.st==='ok'?'<span style="background:#fff0c7;color:#8a5a00;border-radius:12px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap">Chờ OCR</span>':'—'}</td><td style="white-space:nowrap"><button type="button" class="mini upV" data-i="${i}">Xem trực tiếp</button> ${r.link?`<a class="mini" style="text-decoration:none;display:inline-block" href="${esc(r.link)}" target="_blank" rel="noopener">Mở Drive</a>`:'<button type="button" class="mini" disabled>Mở Drive</button>'} <button type="button" class="mini upE" data-i="${i}" ${fix?'disabled':''}>Đổi tên</button> <button type="button" class="mini upX" data-i="${i}" ${busy||r.st==='ok'?'disabled':''} style="color:#c00">Xóa</button></td></tr>`}).join('');
   const wait=L.filter(r=>r.st!=='ok').length;
   go.disabled=busy||!wait;clr.disabled=busy||!L.length;
   go.textContent=L.some(r=>r.st==='loi'||r.st==='trung')&&wait?'Tải lại các tệp chưa xong':'Tải lên chứng từ';
   TB.querySelectorAll('.upN').forEach(inp=>inp.onchange=()=>{const r=L[+inp.dataset.i];let v=inp.value.replace(/[\\/:*?"<>|]/g,'').trim();if(!v)v=r.f.name;if(!/\.pdf$/i.test(v))v+='.pdf';r.name=v;if(r.st==='trung'||r.st==='loi')r.st='cho';draw()});
-  TB.querySelectorAll('.upX').forEach(b=>b.onclick=()=>{L.splice(+b.dataset.i,1);draw()})}
+  TB.querySelectorAll('.upX').forEach(b=>b.onclick=()=>{L.splice(+b.dataset.i,1);draw()});
+  TB.querySelectorAll('.upE').forEach(b=>b.onclick=()=>{const inp=TB.querySelector('.upN[data-i="'+b.dataset.i+'"]');if(inp){inp.focus();inp.select()}});
+  TB.querySelectorAll('.upV').forEach(b=>b.onclick=()=>{const r=L[+b.dataset.i];window.open(URL.createObjectURL(r.f),'_blank')})}
  F.onchange=()=>{const all=[...F.files];let fs=all.filter(f=>/\.pdf$/i.test(f.name));const bad=all.length-fs.length;let over=0;
   const room=10-L.length;if(fs.length>room){over=fs.length-room;fs=fs.slice(0,Math.max(room,0))}
   fs.forEach(f=>L.push({f,name:f.name,st:'cho',msg:''}));F.value='';
@@ -1151,7 +1153,7 @@ function vUpload(){
    for(const r of todo){
     if(have.has(r.name.toLowerCase())){r.st='trung';draw();continue}
     r.st='dang';draw();
-    try{const nf=r.name===r.f.name?r.f:new File([r.f],r.name,{type:'application/pdf'});await putPdf(tok,fd,nf);r.st='ok';have.add(r.name.toLowerCase());n++}catch(e){r.st='loi';r.msg=String(e.message).slice(0,120)}
+    try{const nf=r.name===r.f.name?r.f:new File([r.f],r.name,{type:'application/pdf'});const o=await putPdf(tok,fd,nf);r.st='ok';r.id=o.id;r.link=o.webViewLink||'';r.up=fdt(o.createdTime||new Date());have.add(r.name.toLowerCase());n++}catch(e){r.st='loi';r.msg=String(e.message).slice(0,120)}
     draw()}
    const ok=L.filter(r=>r.st==='ok').length,bad=L.length-ok;
    log('Tải chứng từ lên',`Ngày ${String(D).padStart(2,'0')}/${M}/${Y}`,n);
