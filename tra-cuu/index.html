@@ -1078,6 +1078,8 @@ async function addMissing(rows,onMsg){
  return {added:add.length,none,todo:todo.length}}
 /* ---------- Tải chứng từ lên Drive (chỉ một số tài khoản được chỉ định) ---------- */
 const UP_USERS=['phuongntk@daidung.vn','tranpn@daidung.vn','trangnt@daidung.vn','xuanbta@daidung.vn','chieulv@daidung.vn'];
+const UP_PEOPLE=[{em:'phuongntk@daidung.vn',ten:'Nguyễn Thị Kim Phượng',ma:1},{em:'trangnt@daidung.vn',ten:'Nguyễn Thị Trang',ma:2},{em:'chieulv@daidung.vn',ten:'Lê Văn Chiêu',ma:3},{em:'tranpn@daidung.vn',ten:'Phạm Ngọc Trân',ma:6},{em:'xuanbta@daidung.vn',ten:'Bùi Thị Ánh Xuân',ma:7}];
+const UP_NAME_RE=/^\d{1,2}\.[12] .+ phiếu (nhập|xuất) kho \d{2}\.\d{2}\.\d{4}( phần \d+)?\.pdf$/i;
 const UP_ROOT='1OTtmfSfW0iqsFxWPDqxxPapWou-x0nSN';/* thư mục "Năm 2026" → "Tháng N" → "Ngày DD" */
 function canUpload(){return !!(ME&&ME.email&&UP_USERS.includes(String(ME.email).toLowerCase()))}
 let UTOK={t:'',exp:0};
@@ -1105,7 +1107,7 @@ function vUpload(){
  const opt=(n,sel,lab)=>`<option value="${n}"${n===sel?' selected':''}>${lab(n)}</option>`;
  $('#ttl').textContent='Tải chứng từ lên';
  $('#view').innerHTML=`<div class="card"><h3 style="margin-top:0">Tải chứng từ PDF lên Google Drive</h3>
- <p class="sm">Tệp được lưu vào thư mục <b>Năm ${y} › Tháng › Ngày</b> theo ngày bạn chọn (thư mục chưa có sẽ được tạo tự động). Tối đa 10 tệp PDF mỗi lần. Có thể sửa tên tệp trong bảng trước khi tải.</p>
+ <p class="sm">Tệp được lưu vào thư mục <b>Năm ${y} › Tháng › Ngày</b> theo ngày bạn chọn (thư mục chưa có sẽ được tạo tự động). Tối đa 10 tệp PDF mỗi lần. Tên tệp được đặt tự động theo quy tắc: <b>Mã.1/2 Họ tên phiếu nhập/xuất kho DD.MM.YYYY.pdf</b> (1 = nhập, 2 = xuất). Chỉ cần chọn Loại phiếu và Người lập cho từng tệp.</p>
  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">
   <label>Tháng<br><select id="upM">${Array.from({length:12},(_,i)=>opt(i+1,m,n=>'Tháng '+n)).join('')}</select></label>
   <label>Ngày<br><select id="upD">${Array.from({length:31},(_,i)=>opt(i+1,d,n=>'Ngày '+String(n).padStart(2,'0'))).join('')}</select></label>
@@ -1113,7 +1115,7 @@ function vUpload(){
  </div>
  <p style="margin:14px 0 6px"><input type="file" id="upF" accept="application/pdf,.pdf" multiple></p>
  <p class="sm" id="upI">Chưa chọn tệp.</p>
- <div style="overflow:auto"><table id="upT" style="display:none"><thead><tr><th style="width:34px">#</th><th>TÊN CHỨNG TỪ (sửa được)</th><th>DUNG LƯỢNG</th><th>SỐ TRANG KHỚP</th><th>NGÀY CHỨNG TỪ</th><th>NGÀY TẢI LÊN</th><th>NGƯỜI TẢI</th><th>TRẠNG THÁI</th><th>OCR</th><th>THAO TÁC</th></tr></thead><tbody></tbody></table></div>
+ <div style="overflow:auto"><table id="upT" style="display:none"><thead><tr><th style="width:34px">#</th><th>LOẠI PHIẾU</th><th>NGƯỜI LẬP</th><th>TÊN CHỨNG TỪ (tự đặt)</th><th>DUNG LƯỢNG</th><th>SỐ TRANG KHỚP</th><th>NGÀY CHỨNG TỪ</th><th>NGÀY TẢI LÊN</th><th>NGƯỜI TẢI</th><th>TRẠNG THÁI</th><th>OCR</th><th>THAO TÁC</th></tr></thead><tbody></tbody></table></div>
  <div class="row" style="margin-top:12px"><button type="button" class="btn" id="upGo" disabled>Tải lên chứng từ</button><button type="button" class="btn ghost" id="upClr" disabled>Xoá danh sách</button></div>
  <div id="upS" class="sm" style="margin-top:12px;line-height:1.7"></div></div>
  <div class="card" id="upL" style="margin-top:14px"></div>`;
@@ -1122,19 +1124,24 @@ function vUpload(){
  const fsz=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
  const stTxt=r=>({cho:'Chờ tải lên',dang:'⏳ Đang tải…',ok:'✓ Đã tải lên thành công',trung:'⚠ Trùng tên trong thư mục',loi:'✗ Lỗi: '+(r.msg||'')})[r.st]||'';
  const stCol=r=>({ok:'#0a7d32',loi:'#c00',trung:'#b26a00',dang:'#06c'})[r.st]||'inherit';
+ const me=Math.max(0,UP_PEOPLE.findIndex(u=>u.em===String(ME.email||'').toLowerCase()));
+ const guess=n=>/(^|[^a-z])(px|xu[aấ]t)/i.test(n)||/xuất|xuat/i.test(n)?'xuat':/(^|[^a-z])(pn|nh[aậ]p)/i.test(n)||/nhập|nhap/i.test(n)?'nhap':'';
+ function nameAll(){const dd=String($('#upD').value).padStart(2,'0'),mm=String($('#upM').value).padStart(2,'0'),yy=$('#upY').value,seen={};
+  L.forEach(r=>{if(r.st==='ok'||!r.loai){if(r.st!=='ok')r.name='';return}const u=UP_PEOPLE[r.pi];const base=`${u.ma}.${r.loai==='nhap'?1:2} ${u.ten} phiếu ${r.loai==='nhap'?'nhập':'xuất'} kho ${dd}.${mm}.${yy}`;seen[base]=(seen[base]||0)+1;r.name=base+(seen[base]>1?' phần '+seen[base]:'')+'.pdf'})}
  function draw(){
   T.style.display=L.length?'':'none';
-  TB.innerHTML=L.map((r,i)=>{const fix=busy||r.st==='ok';return `<tr data-i="${i}"><td>${i+1}</td><td><input type="text" class="upN" data-i="${i}" value="${esc(r.name)}" ${fix?'disabled':''} style="width:100%;min-width:200px">${r.id?`<br><span class="sm" style="opacity:.6">${esc(r.id)}</span>`:''}</td><td>${fsz(r.f.size)}</td><td>—</td><td>—</td><td>${esc(r.up||'')}</td><td>${esc(ME.email||'')}</td><td style="color:${stCol(r)};font-weight:600">${esc(stTxt(r))}</td><td>${r.st==='ok'?'<span style="background:#fff0c7;color:#8a5a00;border-radius:12px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap">Chờ OCR</span>':'—'}</td><td style="white-space:nowrap"><button type="button" class="mini upV" data-i="${i}">Xem trực tiếp</button> ${r.link?`<a class="mini" style="text-decoration:none;display:inline-block" href="${esc(r.link)}" target="_blank" rel="noopener">Mở Drive</a>`:'<button type="button" class="mini" disabled>Mở Drive</button>'} <button type="button" class="mini upE" data-i="${i}" ${fix?'disabled':''}>Đổi tên</button> <button type="button" class="mini upX" data-i="${i}" ${busy||r.st==='ok'?'disabled':''} style="color:#c00">Xóa</button></td></tr>`}).join('');
+  nameAll();
+  TB.innerHTML=L.map((r,i)=>{const fix=busy||r.st==='ok';return `<tr data-i="${i}"><td>${i+1}</td><td><select class="upL" data-i="${i}" ${fix?'disabled':''}><option value="">— Chọn —</option><option value="nhap"${r.loai==='nhap'?' selected':''}>Phiếu nhập kho</option><option value="xuat"${r.loai==='xuat'?' selected':''}>Phiếu xuất kho</option></select></td><td><select class="upP" data-i="${i}" ${fix?'disabled':''}>${UP_PEOPLE.map((u,k)=>`<option value="${k}"${r.pi===k?' selected':''}>${esc(u.ten)} (${u.ma})</option>`).join('')}</select></td><td><b>${r.name?esc(r.name):'<span style="opacity:.5">Chọn loại phiếu để tạo tên</span>'}</b><br><span class="sm" style="opacity:.6">${esc(r.f.name)}${r.id?' · '+esc(r.id):''}</span></td><td>${fsz(r.f.size)}</td><td>—</td><td>—</td><td>${esc(r.up||'')}</td><td>${esc(ME.email||'')}</td><td style="color:${stCol(r)};font-weight:600">${esc(stTxt(r))}</td><td>${r.st==='ok'?'<span style="background:#fff0c7;color:#8a5a00;border-radius:12px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap">Chờ OCR</span>':'—'}</td><td style="white-space:nowrap"><button type="button" class="mini upV" data-i="${i}">Xem trực tiếp</button> ${r.link?`<a class="mini" style="text-decoration:none;display:inline-block" href="${esc(r.link)}" target="_blank" rel="noopener">Mở Drive</a>`:'<button type="button" class="mini" disabled>Mở Drive</button>'} <button type="button" class="mini upX" data-i="${i}" ${fix?'disabled':''} style="color:#c00">Xóa</button></td></tr>`}).join('');
   const wait=L.filter(r=>r.st!=='ok').length;
-  go.disabled=busy||!wait;clr.disabled=busy||!L.length;
+  go.disabled=busy||!wait||L.some(r=>r.st!=='ok'&&!r.name);clr.disabled=busy||!L.length;
   go.textContent=L.some(r=>r.st==='loi'||r.st==='trung')&&wait?'Tải lại các tệp chưa xong':'Tải lên chứng từ';
-  TB.querySelectorAll('.upN').forEach(inp=>inp.onchange=()=>{const r=L[+inp.dataset.i];let v=inp.value.replace(/[\\/:*?"<>|]/g,'').trim();if(!v)v=r.f.name;if(!/\.pdf$/i.test(v))v+='.pdf';r.name=v;if(r.st==='trung'||r.st==='loi')r.st='cho';draw()});
+  TB.querySelectorAll('.upL').forEach(x=>x.onchange=()=>{const r=L[+x.dataset.i];r.loai=x.value;if(r.st==='trung'||r.st==='loi')r.st='cho';draw()});
+  TB.querySelectorAll('.upP').forEach(x=>x.onchange=()=>{const r=L[+x.dataset.i];r.pi=+x.value;if(r.st==='trung'||r.st==='loi')r.st='cho';draw()});
   TB.querySelectorAll('.upX').forEach(b=>b.onclick=()=>{L.splice(+b.dataset.i,1);draw()});
-  TB.querySelectorAll('.upE').forEach(b=>b.onclick=()=>{const inp=TB.querySelector('.upN[data-i="'+b.dataset.i+'"]');if(inp){inp.focus();inp.select()}});
   TB.querySelectorAll('.upV').forEach(b=>b.onclick=()=>{const r=L[+b.dataset.i];window.open(URL.createObjectURL(r.f),'_blank')})}
  F.onchange=()=>{const all=[...F.files];let fs=all.filter(f=>/\.pdf$/i.test(f.name));const bad=all.length-fs.length;let over=0;
   const room=10-L.length;if(fs.length>room){over=fs.length-room;fs=fs.slice(0,Math.max(room,0))}
-  fs.forEach(f=>L.push({f,name:f.name,st:'cho',msg:''}));F.value='';
+  fs.forEach(f=>L.push({f,name:'',loai:guess(f.name),pi:me,st:'cho',msg:''}));F.value='';
   $('#upI').textContent=(L.length?`Đã chọn ${L.length} tệp PDF.`:'Chưa chọn tệp PDF nào.')+(bad?` Bỏ ${bad} tệp không phải PDF.`:'')+(over?` Vượt giới hạn 10 tệp, bỏ ${over} tệp.`:'');draw()};
  clr.onclick=()=>{L=[];$('#upI').textContent='Chưa chọn tệp.';$('#upS').textContent='';draw()};
  go.onclick=async()=>{const todo=L.filter(r=>r.st!=='ok');if(!todo.length)return;busy=true;draw();const S=$('#upS');S.textContent='Đang xin quyền Google Drive…';
@@ -1200,7 +1207,8 @@ function vUpload(){
  async function viewFile(id){const w=window.open('','_blank');
   try{const tok=await uploadToken();const r=await fetch(LF+'/'+id+'?alt=media&supportsAllDrives=true',{headers:{Authorization:'Bearer '+tok}});if(!r.ok)throw new Error(r.status);const u=URL.createObjectURL(await r.blob());if(w)w.location=u;else location.href=u}
   catch(e){if(w)w.close();toast('Không mở được tệp: '+e.message,5000)}}
- async function renameFile(id){const f=DL.find(x=>x.id===id);if(!f)return;let v=prompt('Tên mới của tệp:',f.name);if(v==null)return;v=v.replace(/[\\/:*?"<>|]/g,'').trim();if(!v||v===f.name)return;if(!/\.pdf$/i.test(v))v+='.pdf';
+ async function renameFile(id){const f=DL.find(x=>x.id===id);if(!f)return;let v=prompt('Tên mới của tệp (đúng cấu trúc: 3.2 Lê Văn Chiêu phiếu xuất kho 04.12.2026):',f.name);if(v==null)return;v=v.replace(/[\\/:*?"<>|]/g,'').trim();if(!v||v===f.name)return;if(!/\.pdf$/i.test(v))v+='.pdf';
+  if(!UP_NAME_RE.test(v)){alert('Tên tệp phải đúng cấu trúc:\nMã.1/2 Họ tên phiếu nhập kho (hoặc xuất kho) DD.MM.YYYY.pdf\nVí dụ: 3.2 Lê Văn Chiêu phiếu xuất kho 04.12.2026.pdf');return}
   if(DL.some(x=>x.id!==id&&x.name.toLowerCase()===v.toLowerCase())){toast('Đã có tệp trùng tên "'+v+'" trong thư mục này.',5000);return}
   try{const tok=await uploadToken();await gApi(tok,LF+'/'+id+'?supportsAllDrives=true&fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:v})});f.name=v;drawList('ok');toast('Đã đổi tên thành '+v)}
   catch(e){toast('Không đổi tên được: '+String(e.message).slice(0,140),6000)}}
@@ -1209,7 +1217,7 @@ function vUpload(){
   const tok=await uploadToken();if(!tok)return;let ok=0,bad=[];
   for(const i of ids){try{await gApi(tok,LF+'/'+i+'?supportsAllDrives=true&fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})});ok++;DL=DL.filter(x=>x.id!==i);DLsel.delete(i)}catch(e){bad.push((DL.find(x=>x.id===i)||{}).name||i)}}
   drawList('ok');toast(`Đã chuyển ${ok} tệp vào thùng rác`+(bad.length?`; ${bad.length} tệp không xóa được (không đủ quyền): `+bad.slice(0,3).join(', '):''),7000);log('Xóa chứng từ trên Drive',dstr(),ok)}
- $('#upM').onchange=$('#upD').onchange=()=>loadList(false);
+ $('#upM').onchange=$('#upD').onchange=()=>{draw();loadList(false)};
  drawList('need');if(UTOK.t)loadList(false)
 }
 function vGuide(){
