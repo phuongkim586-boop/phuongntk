@@ -243,6 +243,7 @@ details.gp[open]{border-color:var(--red2);box-shadow:0 0 0 1px color-mix(in srgb
    <button data-v="supabase" id="navSB" style="display:none"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>4. DỮ LIỆU &amp; TÀI KHOẢN<span class="bd" id="bdTK" style="display:none"></span></button>
    <button data-v="huong-dan"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h7M8 11h5"/></svg>5. HƯỚNG DẪN SỬ DỤNG</button>
    <button data-v="tai-len" id="navUP" style="display:none"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v3h16v-3"/></svg>6. TẢI CHỨNG TỪ LÊN</button>
+   <button data-v="danh-gia"><svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>7. ĐÁNH GIÁ MỨC HÀI LÒNG</button>
   </nav>
   <div class="sidefoot" id="sidefoot" style="display:none">Đang nạp danh mục chứng từ…</div>
  </aside>
@@ -1220,6 +1221,32 @@ function vUpload(){
  $('#upM').onchange=$('#upD').onchange=()=>{draw();loadList(false)};
  drawList('need');if(UTOK.t)loadList(false)
 }
+/* ---------- Đánh giá mức hài lòng (mọi người dùng đã được duyệt) ---------- */
+const RATE_TXT=['','Rất không hài lòng','Chưa hài lòng','Bình thường','Hài lòng','Rất hài lòng'];
+async function vRate(){
+ $('#ttl').textContent='Đánh giá mức hài lòng';
+ let mine=null;try{const r=await rpc('danh_gia_cua_toi');mine=Array.isArray(r)?r[0]:r}catch{}
+ let pick=0;
+ $('#view').innerHTML=`<div class="card" style="max-width:640px"><h3 style="margin-top:0">Bạn thấy hệ thống tra cứu chứng từ thế nào?</h3>
+ <p class="sm">Chọn số sao từ 1 (rất không hài lòng) đến 5 (rất hài lòng). Ý kiến của bạn giúp phòng Kho cải tiến hệ thống.</p>
+ <div id="rtS" style="font-size:38px;line-height:1;letter-spacing:6px;cursor:pointer;user-select:none" role="radiogroup" aria-label="Số sao">${[1,2,3,4,5].map(n=>`<span class="rtStar" data-n="${n}" role="radio" aria-label="${n} sao" tabindex="0" style="color:#c9ced6">★</span>`).join('')}</div>
+ <p id="rtT" class="sm" style="min-height:22px;font-weight:700"></p>
+ <textarea id="rtC" rows="4" maxlength="1000" placeholder="Góp ý thêm (không bắt buộc): bạn thích gì, cần cải thiện gì…" style="width:100%"></textarea>
+ <div class="row" style="margin-top:10px"><button type="button" class="btn" id="rtGo" disabled>Gửi đánh giá</button></div>
+ <p class="sm" id="rtM" style="margin-top:10px">${mine?`Lần đánh giá gần nhất của bạn: <b>${mine.diem}/5 ★</b> (${esc(new Date(mine.tao_luc).toLocaleString('vi-VN'))}). Gửi lại để cập nhật.`:''}</p></div>
+ ${ME.admin?'<div class="card" id="rtA" style="margin-top:14px"><div class="empty">Đang tải thống kê đánh giá…</div></div>':''}`;
+ const paint=n=>{document.querySelectorAll('.rtStar').forEach(x=>x.style.color=+x.dataset.n<=n?'#f5a623':'#c9ced6');$('#rtT').textContent=n?`${n}/5 — ${RATE_TXT[n]}`:''};
+ document.querySelectorAll('.rtStar').forEach(x=>{const n=+x.dataset.n;x.onmouseenter=()=>paint(n);x.onmouseleave=()=>paint(pick);x.onclick=()=>{pick=n;paint(n);$('#rtGo').disabled=false};x.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();x.click()}}});
+ $('#rtGo').onclick=async()=>{if(!pick)return;const b=$('#rtGo');b.disabled=true;
+  try{await rpc('gui_danh_gia',{p_diem:pick,p_y_kien:$('#rtC').value});toast('Cảm ơn bạn đã đánh giá!',4000);$('#rtM').innerHTML='Đã ghi nhận đánh giá <b>'+pick+'/5 ★</b>. Cảm ơn bạn!';$('#rtC').value='';if(ME.admin)loadRateAdmin()}
+  catch(e){toast('Chưa gửi được đánh giá: '+String(e.message).slice(0,120),6000);b.disabled=false}};
+ async function loadRateAdmin(){const box=$('#rtA');if(!box)return;
+  try{const L=await rpc('ds_danh_gia')||[];const n=L.length,avg=n?L.reduce((a,x)=>a+x.diem,0)/n:0;const dist=[5,4,3,2,1].map(k=>[k,L.filter(x=>x.diem===k).length]);
+   box.innerHTML=`<h3 style="margin-top:0">Thống kê đánh giá (quản trị)</h3><p><b style="font-size:26px">${n?avg.toFixed(2):'—'}</b> / 5 ★ · ${fmt(n)} lượt đánh giá</p>
+   <div style="max-width:420px">${dist.map(([k,c])=>`<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="width:34px">${k} ★</span><div style="flex:1;background:#eef0f3;border-radius:6px;height:12px"><div style="width:${n?Math.round(c*100/n):0}%;background:#f5a623;height:12px;border-radius:6px"></div></div><span style="width:34px;text-align:right">${c}</span></div>`).join('')}</div>
+   <div style="overflow:auto;margin-top:12px"><table><thead><tr><th>THỜI GIAN</th><th>TÀI KHOẢN</th><th>ĐIỂM</th><th>Ý KIẾN</th></tr></thead><tbody>${L.map(x=>`<tr><td>${esc(new Date(x.tao_luc).toLocaleString('vi-VN'))}</td><td>${esc(x.email)}</td><td>${'★'.repeat(x.diem)}</td><td>${esc(x.y_kien||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Chưa có đánh giá nào.</td></tr>'}</tbody></table></div>`}
+  catch(e){box.innerHTML='<div class="empty">Không tải được thống kê: '+esc(String(e.message).slice(0,120))+'</div>'}}
+ if(ME.admin)loadRateAdmin()}
 function vGuide(){
  $('#ttl').textContent='Hướng dẫn sử dụng';
  const G=[['Tra cứu một phiếu lẻ',`<ol><li>Mở <b>1. Tra cứu chứng từ</b>.</li><li>Gõ số phiếu đầy đủ (PX25/10-3836, PX25_10-3836, 4900088403) hoặc chỉ 4–5 số cuối (03836).</li><li>Bấm <b>Tra cứu</b> hoặc Enter. Nếu chỉ có một kết quả, cửa sổ <b>trọn bộ hồ sơ</b> tự mở.</li></ol>`],
@@ -1235,7 +1262,7 @@ function vGuide(){
 }
 
 /* ---------- Điều hướng ---------- */
-const VIEWS={'tra-cuu':vSearch,'ket-xuat':vExport,'du-lieu':()=>vData(),'supabase':vSupabase,'huong-dan':vGuide,'tai-len':vUpload};
+const VIEWS={'tra-cuu':vSearch,'ket-xuat':vExport,'du-lieu':()=>vData(),'supabase':vSupabase,'huong-dan':vGuide,'tai-len':vUpload,'danh-gia':vRate};
 function route(){let v=(location.hash||'#tra-cuu').slice(1);if((v==='du-lieu'||v==='supabase')&&!ME.admin)v='tra-cuu';if(v==='tai-len'&&!canUpload())v='tra-cuu';const fn=VIEWS[v]||vSearch;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===(VIEWS[v]?v:'tra-cuu')));$('#side').classList.remove('open');if(READY)fn()}
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(location.hash==='#'+b.dataset.v)route();else location.hash=b.dataset.v};
 addEventListener('hashchange',route);$('#burger').onclick=()=>$('#side').classList.toggle('open');
