@@ -447,7 +447,7 @@ async function multiP(s){
  const sos=new Set(),labels=[],asked=[];
  for(const t of codes){
   if(isSo(t)){const m=/^(PX|NM|NK|NT|DC|DI)(\d{2})[\/_]?(\d{2})-?(\d{3,5})$/i.exec(t);const so=m?m[1].toUpperCase()+m[2]+'/'+m[3]+'-'+m[4].padStart(4,'0'):t;sos.add(so);if(!asked.includes(so))asked.push(so)}
-  else{const {data}=await SB.rpc('tim_theo_ma',{q:t.toUpperCase()});const S=new Set((data||[]).map(x=>x.so_phieu).filter(Boolean));const th=await moRongMa(t,S);S.forEach(x=>sos.add(x));labels.push(`Mã ${t}: ${S.size?fmt(S.size)+' phiếu'+(th.length?' (gồm '+th.join(', ')+')':''):'không có phiếu'}`)}}
+  else{const {data}=await timMa(t.toUpperCase());const S=new Set((data||[]).map(x=>x.so_phieu).filter(Boolean));const th=await moRongMa(t,S);S.forEach(x=>sos.add(x));labels.push(`Mã ${t}: ${S.size?fmt(S.size)+' phiếu'+(th.length?' (gồm '+th.join(', ')+')':''):'không có phiếu'}`)}}
  const nSo=asked.length;if(nSo)labels.unshift(`${fmt(nSo)} số phiếu`);if(fx.notes.length)labels.push('Đã chuẩn hoá 11→10 số: '+fx.notes.join(', '));
  const p={sos:[...sos]};if(rest.length){p.words=rest;labels.push('Từ khoá: '+rest.join(' '))}
  return {p,f:{raw:s,words:rest,labels,multi:true,asked}}}
@@ -486,6 +486,10 @@ async function addFromDrive(names,onMsg){
  log('Đồng bộ Drive','Tìm theo số phiếu: '+names.join(' '),them);return {them,nen,msg}}
 /* Mã PO / YC / lệnh: ngoài bảng SAP (tim_theo_ma) còn dò mã trong các trường của chứng từ và trong nội dung OCR của PDF trên Drive,
    vì phiếu xuất 49… và chứng từ cũ (2025) thường không có số PO trong dữ liệu SAP. Chỉ thêm, không bớt. */
+/* Tra mã trên máy chủ: ưu tiên hàm mở rộng tim_theo_ma_rong (hiểu cả dạng "1800003093(4200000074)" trong số tham chiếu),
+   chưa tạo hàm đó trên Supabase thì tự dùng lại tim_theo_ma như cũ. */
+let MA_RONG=true;
+async function timMa(q){if(MA_RONG){const r=await SB.rpc('tim_theo_ma_rong',{q});if(!r.error)return r;MA_RONG=false}return SB.rpc('tim_theo_ma',{q})}
 async function moRongMa(ma,sos){const them=[];
  for(const [pp,lb] of [[{words:[K(ma)]},'trường chứng từ'],[{words:[K(ma)],ocr:true},'nội dung PDF (OCR)']]){
   const n0=sos.size;try{(await allP(pp,2000)).forEach(r=>r.s&&sos.add(r.s))}catch{}
@@ -651,7 +655,7 @@ function vSearch(){
   try{
    const mp=await multiP(q);
    if(mp){const sum=await sumP(mp.p);log('Tra cứu',q,sum.tong||0);ls.set('lastQ',q);showRes(mp.f,{p:mp.p,sum,how:[],fuzzy:null});return}
-   if(f.ma){const {data,error}=await SB.rpc('tim_theo_ma',{q:f.ma});
+   if(f.ma){const {data,error}=await timMa(f.ma);
     if(error)toast('Không tra được mã trên máy chủ: '+error.message,6000);
     f.sos=new Set((data||[]).map(x=>x.so_phieu));
     const KI={PO:'Số PO',YC:'Số yêu cầu',GIAO:'Lệnh giao hàng',LENH:'Lệnh xuất/nhập'};
@@ -848,7 +852,7 @@ function vExport(){
  let XF=null;
  const buildP=async()=>{const v=id=>$('#'+id).value.trim(),on=id=>show[mode].includes(id);XF=null;
   if(mode==='one'){const s=v('xSo');if(!s)return null;const mp=await multiP(s);if(mp){XF=mp.f;return mp.p}
-   const f=parseQ(s);if(f.ma){const {data}=await SB.rpc('tim_theo_ma',{q:f.ma});f.sos=new Set((data||[]).map(x=>x.so_phieu));await moRongMa(f.ma,f.sos)}
+   const f=parseQ(s);if(f.ma){const {data}=await timMa(f.ma);f.sos=new Set((data||[]).map(x=>x.so_phieu));await moRongMa(f.ma,f.sos)}
    const r=await searchServer(f);return hasP(r.p)?r.p:null}
   const p={};if(on('fPj')&&v('xPj'))p.du_an=v('xPj');if(on('fNc')&&v('xNc'))p.ncc=v('xNc');if(on('fDay')&&v('xDay'))p.ngay=v('xDay');if(on('fMo')&&v('xMo'))p.thang=v('xMo');if(on('fYr')&&v('xYr'))p.nam=v('xYr');if(on('fTy')&&v('xTy'))p.loai=[v('xTy')];
   return Object.keys(p).length?p:null};
