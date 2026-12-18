@@ -447,7 +447,7 @@ async function multiP(s){
  const sos=new Set(),labels=[],asked=[];
  for(const t of codes){
   if(isSo(t)){const m=/^(PX|NM|NK|NT|DC|DI)(\d{2})[\/_]?(\d{2})-?(\d{3,5})$/i.exec(t);const so=m?m[1].toUpperCase()+m[2]+'/'+m[3]+'-'+m[4].padStart(4,'0'):t;sos.add(so);if(!asked.includes(so))asked.push(so)}
-  else{const {data}=await SB.rpc('tim_theo_ma',{q:t.toUpperCase()});const L=(data||[]).map(x=>x.so_phieu).filter(Boolean);L.forEach(x=>sos.add(x));labels.push(`Mã ${t}: ${L.length?fmt(L.length)+' phiếu':'không có phiếu'}`)}}
+  else{const {data}=await SB.rpc('tim_theo_ma',{q:t.toUpperCase()});const S=new Set((data||[]).map(x=>x.so_phieu).filter(Boolean));const th=await moRongMa(t,S);S.forEach(x=>sos.add(x));labels.push(`Mã ${t}: ${S.size?fmt(S.size)+' phiếu'+(th.length?' (gồm '+th.join(', ')+')':''):'không có phiếu'}`)}}
  const nSo=asked.length;if(nSo)labels.unshift(`${fmt(nSo)} số phiếu`);if(fx.notes.length)labels.push('Đã chuẩn hoá 11→10 số: '+fx.notes.join(', '));
  const p={sos:[...sos]};if(rest.length){p.words=rest;labels.push('Từ khoá: '+rest.join(' '))}
  return {p,f:{raw:s,words:rest,labels,multi:true,asked}}}
@@ -484,9 +484,16 @@ async function addFromDrive(names,onMsg){
  let nen=false;if(them){onMsg&&onMsg('Đang làm mới chỉ mục tra cứu…');const rr=await refreshIndex();nen=!!(rr&&rr.nen);loadMeta().catch(()=>{})}
  const msg=`Tìm thấy ${fmt(files.length)} tệp trên Drive, đã thêm ${fmt(them)} chứng từ.`+(notFound.length?` Không có tệp trên Drive (2 thư mục nguồn): ${notFound.join(', ')}.`:'')+(them?(nen?' Máy chủ đang làm mới – khoảng 25 giây nữa trang tự tra lại.':' Đang tra lại…'):'');
  log('Đồng bộ Drive','Tìm theo số phiếu: '+names.join(' '),them);return {them,nen,msg}}
+/* Mã PO / YC / lệnh: ngoài bảng SAP (tim_theo_ma) còn dò mã trong các trường của chứng từ và trong nội dung OCR của PDF trên Drive,
+   vì phiếu xuất 49… và chứng từ cũ (2025) thường không có số PO trong dữ liệu SAP. Chỉ thêm, không bớt. */
+async function moRongMa(ma,sos){const them=[];
+ for(const [pp,lb] of [[{words:[K(ma)]},'trường chứng từ'],[{words:[K(ma)],ocr:true},'nội dung PDF (OCR)']]){
+  const n0=sos.size;try{(await allP(pp,2000)).forEach(r=>r.s&&sos.add(r.s))}catch{}
+  if(sos.size>n0)them.push(lb+' +'+fmt(sos.size-n0))}
+ return them}
 async function searchServer(f){
  let p=toP(f),how=[],fuzzy=null;
- if(f.ma)how.push((f.maKieu||'Mã liên quan')+' (máy chủ: '+fmt((f.sos||new Set()).size)+' chứng từ)');
+ if(f.ma)how.push((f.maKieu||'Mã liên quan')+' (máy chủ: '+fmt((f.sos||new Set()).size)+' chứng từ'+(f.maThem&&f.maThem.length?' – gồm SAP và '+f.maThem.join(', '):'')+')');
  if(!hasP(p))return {p,sum:{tong:0},how,fuzzy};
  /* Thứ tự giống bản cũ: nguyên cụm từ → đủ các từ → (nội dung OCR: cụm từ → các từ) → gần đúng theo tên dự án / NCC */
  const ph=f.words.length>1?[f.words.join(' ')]:null;
@@ -648,7 +655,9 @@ function vSearch(){
     if(error)toast('Không tra được mã trên máy chủ: '+error.message,6000);
     f.sos=new Set((data||[]).map(x=>x.so_phieu));
     const KI={PO:'Số PO',YC:'Số yêu cầu',GIAO:'Lệnh giao hàng',LENH:'Lệnh xuất/nhập'};
-    f.maKieu=[...new Set((data||[]).map(x=>KI[x.kieu]||x.kieu))].join(' / ')||'Mã liên quan'}
+    f.maKieu=[...new Set((data||[]).map(x=>KI[x.kieu]||x.kieu))].join(' / ')||'Mã liên quan';
+    $('#res').innerHTML='<div class="empty">Đang dò thêm '+esc(f.ma)+' trong dữ liệu chứng từ và nội dung PDF (OCR)…</div>';
+    f.maThem=await moRongMa(f.ma,f.sos)}
    const res=await searchServer(f);log('Tra cứu',q,res.sum.tong||0);ls.set('lastQ',q);showRes(f,res)
   }catch(e){$('#res').innerHTML=`<div class="notice">Lỗi tra cứu: ${esc(e.message)}</div>`}};
  $('#sf').onsubmit=e=>{e.preventDefault();go($('#q').value)};
@@ -839,7 +848,7 @@ function vExport(){
  let XF=null;
  const buildP=async()=>{const v=id=>$('#'+id).value.trim(),on=id=>show[mode].includes(id);XF=null;
   if(mode==='one'){const s=v('xSo');if(!s)return null;const mp=await multiP(s);if(mp){XF=mp.f;return mp.p}
-   const f=parseQ(s);if(f.ma){const {data}=await SB.rpc('tim_theo_ma',{q:f.ma});f.sos=new Set((data||[]).map(x=>x.so_phieu))}
+   const f=parseQ(s);if(f.ma){const {data}=await SB.rpc('tim_theo_ma',{q:f.ma});f.sos=new Set((data||[]).map(x=>x.so_phieu));await moRongMa(f.ma,f.sos)}
    const r=await searchServer(f);return hasP(r.p)?r.p:null}
   const p={};if(on('fPj')&&v('xPj'))p.du_an=v('xPj');if(on('fNc')&&v('xNc'))p.ncc=v('xNc');if(on('fDay')&&v('xDay'))p.ngay=v('xDay');if(on('fMo')&&v('xMo'))p.thang=v('xMo');if(on('fYr')&&v('xYr'))p.nam=v('xYr');if(on('fTy')&&v('xTy'))p.loai=[v('xTy')];
   return Object.keys(p).length?p:null};
