@@ -494,7 +494,21 @@ async function moRongMa(ma,sos){const them=[];
  for(const [pp,lb] of [[{words:[K(ma)]},'trường chứng từ'],[{words:[K(ma)],ocr:true},'nội dung PDF (OCR)']]){
   const n0=sos.size;try{(await allP(pp,2000)).forEach(r=>r.s&&sos.add(r.s))}catch{}
   if(sos.size>n0)them.push(lb+' +'+fmt(sos.size-n0))}
+ const n1=sos.size;try{(await driveTimMa(ma)).forEach(s=>sos.add(s))}catch{}
+ if(sos.size>n1)them.push('PDF trên Drive (Bộ đã tách 2025/2026) +'+fmt(sos.size-n1));
  return them}
+/* Tìm mã (PO / YC / lệnh giao) trong NỘI DUNG các PDF thuộc 2 thư mục nguồn Bo_Phieu_Da_Tach_2026 / _2025
+   bằng tìm kiếm toàn văn của Google Drive (Drive tự OCR bản scan). Tên tệp = số phiếu; bộ gộp nối bằng "-". */
+let DRV_FMAP=null;
+function soTuTenTep(name){const out=[];const n=String(name||'').replace(/\.pdf$/i,'');
+ (n.match(/(?:49|50)\d{8}/g)||[]).forEach(x=>out.push(x));
+ (n.match(/(?:PX|NM|NK|NT|DC|DI)\d{2}_\d{2}-\d{3,5}/gi)||[]).forEach(x=>{const m=/^([A-Z]{2})(\d{2})_(\d{2})-(\d{3,5})$/i.exec(x);out.push(m[1].toUpperCase()+m[2]+'/'+m[3]+'-'+m[4].padStart(4,'0'))});
+ return out}
+async function driveTimMa(ma){const tk=await driveToken();if(!tk)return [];
+ if(!DRV_FMAP)DRV_FMAP=await driveFolderMap(tk);
+ const fs=await driveList(tk,`fullText contains '${String(ma).replace(/'/g,"\\'")}' and trashed=false and mimeType='application/pdf'`,'id,name,parents');
+ const sos=new Set();fs.filter(f=>(f.parents||[]).some(p=>DRV_FMAP.has(p))).forEach(f=>soTuTenTep(f.name).forEach(s=>sos.add(s)));
+ return [...sos]}
 async function searchServer(f){
  let p=toP(f),how=[],fuzzy=null;
  if(f.ma)how.push((f.maKieu||'Mã liên quan')+' (máy chủ: '+fmt((f.sos||new Set()).size)+' chứng từ'+(f.maThem&&f.maThem.length?' – gồm SAP và '+f.maThem.join(', '):'')+')');
@@ -660,7 +674,7 @@ function vSearch(){
     f.sos=new Set((data||[]).map(x=>x.so_phieu));
     const KI={PO:'Số PO',YC:'Số yêu cầu',GIAO:'Lệnh giao hàng',LENH:'Lệnh xuất/nhập'};
     f.maKieu=[...new Set((data||[]).map(x=>KI[x.kieu]||x.kieu))].join(' / ')||'Mã liên quan';
-    $('#res').innerHTML='<div class="empty">Đang dò thêm '+esc(f.ma)+' trong dữ liệu chứng từ và nội dung PDF (OCR)…</div>';
+    $('#res').innerHTML='<div class="empty">Đang dò thêm '+esc(f.ma)+' trong dữ liệu chứng từ và nội dung PDF trên Drive (Bộ đã tách 2025/2026)…</div>';
     f.maThem=await moRongMa(f.ma,f.sos)}
    const res=await searchServer(f);log('Tra cứu',q,res.sum.tong||0);ls.set('lastQ',q);showRes(f,res)
   }catch(e){$('#res').innerHTML=`<div class="notice">Lỗi tra cứu: ${esc(e.message)}</div>`}};
