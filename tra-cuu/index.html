@@ -389,8 +389,11 @@ function fromRow(x){const r={i:x.drive_id,s:x.so_phieu||'',l:x.loai||'KH',ch:x.c
 
 /* ---------- Bộ phân tích truy vấn ---------- */
 const TYPEWORDS=[[/\bphieu xuat\b|\bxuat kho\b/,['PX','GI']],[/\bnhap mua\b/,['NM']],[/\bnhap khau\b/,['NK']],[/\bnhap tra\b|\bthu hoi\b/,['NT']],[/\bdieu chuyen\b/,['DC','DI']],[/\bnhap kho\b/,['NM','NK','NT','DI','GR']],[/\bsap\b/,['GI','GR']],[/\bbien ban\b|\bkiem tra\b/,['BB']]];
+/* Số phiếu SAP 11 chữ số (dính thêm số Item từ báo cáo, vd 49000092509) → cắt về 10 số: 4900009250 */
+function fixSo11(q){const notes=[];const out=String(q||'').replace(/(^|[^\d])((?:49|50)\d{9})(?!\d)/g,(m,a,t)=>{const x=t.slice(0,10);notes.push(t+'→'+x);return a+x});return {q:out,notes}}
 function parseQ(q){
- let s=' '+K(q).replace(/\s+/g,' ')+' ';const f={raw:q,words:[],labels:[]};
+ const fx=fixSo11(q);q=fx.q;
+ let s=' '+K(q).replace(/\s+/g,' ')+' ';const f={raw:q,words:[],labels:[]};if(fx.notes.length)f.labels.push('Đã chuẩn hoá 11→10 số: '+fx.notes.join(', '));
  const take=(re,fn)=>{s=s.replace(re,(...a)=>{fn(...a);return ' '})};
  take(/\b(px|nm|nk|nt|dc|di)\s?(\d{2})\s?(\d{2})\s?(\d{3,5})\b/g,(m,a,b,c,d)=>{f.so=(a.toUpperCase()+b+'/'+c+'-'+d.padStart(4,'0'));f.labels.push('Số phiếu '+f.so)});
  /* Lệnh xuất/nhập: DDC.LX125/09-0652, LD24/10-0810, PO25/09-5684 (đã bỏ dấu chấm, gạch khi chuẩn hoá) */
@@ -435,6 +438,7 @@ async function allP(p,cap){cap=cap||10000;const s=await sumP(p),n=Math.min(s.ton
 /* Nhiều mã cùng lúc: "4900156622 4900156741, PO 4100009602…" → gom thành danh sách số phiếu (OR) */
 const normSo=x=>String(x||'').replace(/[\s_\/.\-]/g,'').toUpperCase();
 async function multiP(s){
+ const fx=fixSo11(s);s=fx.q;
  const toks=String(s||'').split(/[\s,;|]+/).map(t=>t.trim()).filter(Boolean);
  const isSo=t=>/^(4[89]|50)\d{8}$/.test(t)||/^(PX|NM|NK|NT|DC|DI)\d{2}[\/_]?\d{2}-?\d{3,5}$/i.test(t);
  const isMa=t=>/^(3[01]|4[1-3]|1[1-8])\d{8}$/.test(t)||/^(DDC\.?)?[A-Z]{2,3}\d{2,3}\/\d{2}-\d{3,5}$/i.test(t);
@@ -442,9 +446,9 @@ async function multiP(s){
  if(codes.length<2)return null;const rest=toks.filter(t=>!(isSo(t)||isMa(t))).map(t=>K(t)).filter(Boolean);
  const sos=new Set(),labels=[],asked=[];
  for(const t of codes){
-  if(isSo(t)){const m=/^(PX|NM|NK|NT|DC|DI)(\d{2})[\/_]?(\d{2})-?(\d{3,5})$/i.exec(t);const so=m?m[1].toUpperCase()+m[2]+'/'+m[3]+'-'+m[4].padStart(4,'0'):t;sos.add(so);asked.push(so)}
+  if(isSo(t)){const m=/^(PX|NM|NK|NT|DC|DI)(\d{2})[\/_]?(\d{2})-?(\d{3,5})$/i.exec(t);const so=m?m[1].toUpperCase()+m[2]+'/'+m[3]+'-'+m[4].padStart(4,'0'):t;sos.add(so);if(!asked.includes(so))asked.push(so)}
   else{const {data}=await SB.rpc('tim_theo_ma',{q:t.toUpperCase()});const L=(data||[]).map(x=>x.so_phieu).filter(Boolean);L.forEach(x=>sos.add(x));labels.push(`Mã ${t}: ${L.length?fmt(L.length)+' phiếu':'không có phiếu'}`)}}
- const nSo=asked.length;if(nSo)labels.unshift(`${fmt(nSo)} số phiếu`);
+ const nSo=asked.length;if(nSo)labels.unshift(`${fmt(nSo)} số phiếu`);if(fx.notes.length)labels.push('Đã chuẩn hoá 11→10 số: '+fx.notes.join(', '));
  const p={sos:[...sos]};if(rest.length){p.words=rest;labels.push('Từ khoá: '+rest.join(' '))}
  return {p,f:{raw:s,words:rest,labels,multi:true,asked}}}
 /* Báo những số phiếu đã nhập nhưng chưa có chứng từ scan */
