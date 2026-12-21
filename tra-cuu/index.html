@@ -504,7 +504,9 @@ function soTuTenTep(name){const out=[];const n=String(name||'').replace(/\.pdf$/
  (n.match(/(?:49|50)\d{8}/g)||[]).forEach(x=>out.push(x));
  (n.match(/(?:PX|NM|NK|NT|DC|DI)\d{2}_\d{2}-\d{3,5}/gi)||[]).forEach(x=>{const m=/^([A-Z]{2})(\d{2})_(\d{2})-(\d{3,5})$/i.exec(x);out.push(m[1].toUpperCase()+m[2]+'/'+m[3]+'-'+m[4].padStart(4,'0'))});
  return out}
-async function driveTimMa(ma){const tk=await driveToken();if(!tk)return [];
+/* Không tự bật cửa sổ Google khi tra cứu: chỉ dò PDF khi phiên này đã có quyền Drive (bấm nút "Tìm thêm trong PDF") */
+const coDrive=()=>!!(GTOK.t&&Date.now()<GTOK.exp-60000);
+async function driveTimMa(ma){if(!coDrive())return [];const tk=GTOK.t;
  if(!DRV_FMAP)DRV_FMAP=await driveFolderMap(tk);
  const fs=await driveList(tk,`fullText contains '${String(ma).replace(/'/g,"\\'")}' and trashed=false and mimeType='application/pdf'`,'id,name,parents');
  const sos=new Set();fs.filter(f=>(f.parents||[]).some(p=>DRV_FMAP.has(p))).forEach(f=>soTuTenTep(f.name).forEach(s=>sos.add(s)));
@@ -674,7 +676,7 @@ function vSearch(){
     f.sos=new Set((data||[]).map(x=>x.so_phieu));
     const KI={PO:'Số PO',YC:'Số yêu cầu',GIAO:'Lệnh giao hàng',LENH:'Lệnh xuất/nhập'};
     f.maKieu=[...new Set((data||[]).map(x=>KI[x.kieu]||x.kieu))].join(' / ')||'Mã liên quan';
-    $('#res').innerHTML='<div class="empty">Đang dò thêm '+esc(f.ma)+' trong dữ liệu chứng từ và nội dung PDF trên Drive (Bộ đã tách 2025/2026)…</div>';
+    $('#res').innerHTML='<div class="empty">Đang dò thêm '+esc(f.ma)+' trong dữ liệu chứng từ'+(coDrive()?' và nội dung PDF trên Drive (Bộ đã tách 2025/2026)':'')+'…</div>';
     f.maThem=await moRongMa(f.ma,f.sos)}
    const res=await searchServer(f);log('Tra cứu',q,res.sum.tong||0);ls.set('lastQ',q);showRes(f,res)
   }catch(e){$('#res').innerHTML=`<div class="notice">Lỗi tra cứu: ${esc(e.message)}</div>`}};
@@ -694,7 +696,8 @@ function showRes(f,{p,sum,how,fuzzy}){
  else head=`<div class="sum"><h2>${n===1?'Tìm thấy 1 bộ hồ sơ':fmt(n)+' chứng từ phù hợp'}</h2><span class="s">${xn}<i>Dự án<b>${fmt(sum.du_an||0)}</b></i>${tl}</span></div>`;
  const vm=vmode();
  const vt=n?`<button class="btn ghost" id="exAll" title="Xuất toàn bộ ${fmt(n)} phiếu theo bộ lọc">Xuất kết quả (.xlsx)</button><button class="btn ghost" id="prA4" title="In toàn bộ kết quả lọc khổ A4 ngang">In A4</button><button class="btn pdf" id="exPdf"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5"/><text x="6" y="19" font-size="7" font-weight="800" fill="#8b0d0d">PDF</text></svg>Xuất PDF trọn bộ</button><span class="vt vt3"><button data-vm="list" class="${vm==='list'?'on':''}" title="Danh sách từng phiếu">☰<span>Danh sách</span></button><button data-vm="grid" class="${vm==='grid'?'on':''}" title="Dạng thẻ">▦<span>Thẻ</span></button><button data-vm="group" class="${vm==='group'?'on':''}" title="Gom nhóm theo dự án">⧉<span>Theo dự án</span></button></span>`:'';
- $('#res').innerHTML=`<div class="chips">${chips}</div>${fuzzy?`<div class="notice">Không có kết quả khớp chính xác với “${esc(f.words.join(' '))}”. Đang hiển thị kết quả <b>gần đúng</b> – vui lòng đối chiếu: ${fuzzy.map(b=>`${esc(b.kind)} <b>${esc(b.name)}</b> (giống ${(b.v*100).toFixed(0)}%)`).join('; ')}.</div>`:''}<div id="missN"></div>${how.length?`<div class="notice ok">Khớp trong ${how.map(esc).join(', ')} của chứng từ.</div>`:''}${head}${vt?`<div class="tbar">${vt}</div><div class="selbar" id="selBar"></div>`:''}<div id="rt"></div>`;
+ $('#res').innerHTML=`<div class="chips">${chips}</div>${fuzzy?`<div class="notice">Không có kết quả khớp chính xác với “${esc(f.words.join(' '))}”. Đang hiển thị kết quả <b>gần đúng</b> – vui lòng đối chiếu: ${fuzzy.map(b=>`${esc(b.kind)} <b>${esc(b.name)}</b> (giống ${(b.v*100).toFixed(0)}%)`).join('; ')}.</div>`:''}<div id="missN"></div>${f.ma&&!coDrive()?'<div class="row"><button class="btn ghost" type="button" id="moPdf">Tìm thêm trong PDF (cần quyền xem Google Drive)</button></div>':''}${how.length?`<div class="notice ok">Khớp trong ${how.map(esc).join(', ')} của chứng từ.</div>`:''}${head}${vt?`<div class="tbar">${vt}</div><div class="selbar" id="selBar"></div>`:''}<div id="rt"></div>`;
+ $('#moPdf')&&($('#moPdf').onclick=async()=>{const q=f.raw;if(await driveToken())goSearch(q)});
  updSel();
  table(p,f,'#rt',n);
  const nm=f.day?'Bang_ke_ngay_'+f.day:'Ket_qua_tra_cuu';
