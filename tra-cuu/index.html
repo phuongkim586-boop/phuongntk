@@ -494,7 +494,9 @@ async function moRongMa(ma,sos){const them=[];
  for(const [pp,lb] of [[{words:[K(ma)]},'trường chứng từ'],[{words:[K(ma)],ocr:true},'nội dung PDF (OCR)']]){
   const n0=sos.size;try{(await allP(pp,2000)).forEach(r=>r.s&&sos.add(r.s))}catch{}
   if(sos.size>n0)them.push(lb+' +'+fmt(sos.size-n0))}
- const n1=sos.size;try{(await driveTimMa(ma)).forEach(s=>sos.add(s))}catch{}
+ const n1=sos.size;try{const L=await driveTimMa(ma);L.forEach(s=>sos.add(s));
+  /* Lưu kết quả dò PDF lên máy chủ (bảng ma_pdf) để lần sau ai tra mã này cũng ra đủ, không cần quyền Drive */
+  if(L.length)SB.rpc('luu_ma_pdf',{p_ma:String(ma).toUpperCase(),p_ds:L}).then(()=>{},()=>{})}catch{}
  if(sos.size>n1)them.push('PDF trên Drive (Bộ đã tách 2025/2026) +'+fmt(sos.size-n1));
  return them}
 /* Tìm mã (PO / YC / lệnh giao) trong NỘI DUNG các PDF thuộc 2 thư mục nguồn Bo_Phieu_Da_Tach_2026 / _2025
@@ -674,7 +676,7 @@ function vSearch(){
    if(f.ma){const {data,error}=await timMa(f.ma);
     if(error)toast('Không tra được mã trên máy chủ: '+error.message,6000);
     f.sos=new Set((data||[]).map(x=>x.so_phieu));
-    const KI={PO:'Số PO',YC:'Số yêu cầu',GIAO:'Lệnh giao hàng',LENH:'Lệnh xuất/nhập'};
+    const KI={PO:'Số PO',YC:'Số yêu cầu',GIAO:'Lệnh giao hàng',LENH:'Lệnh xuất/nhập',PDF:'PDF trên Drive (đã dò, lưu trên máy chủ)'};
     f.maKieu=[...new Set((data||[]).map(x=>KI[x.kieu]||x.kieu))].join(' / ')||'Mã liên quan';
     $('#res').innerHTML='<div class="empty">Đang dò thêm '+esc(f.ma)+' trong dữ liệu chứng từ'+(coDrive()?' và nội dung PDF trên Drive (Bộ đã tách 2025/2026)':'')+'…</div>';
     f.maThem=await moRongMa(f.ma,f.sos)}
