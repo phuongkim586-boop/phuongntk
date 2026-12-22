@@ -496,8 +496,9 @@ async function moRongMa(ma,sos){const them=[];
   if(sos.size>n0)them.push(lb+' +'+fmt(sos.size-n0))}
  const n1=sos.size;try{const L=await driveTimMa(ma);L.forEach(s=>sos.add(s));
   /* Lưu kết quả dò PDF lên máy chủ (bảng ma_pdf) để lần sau ai tra mã này cũng ra đủ, không cần quyền Drive */
-  if(L.length)SB.rpc('luu_ma_pdf',{p_ma:String(ma).toUpperCase(),p_ds:L}).then(()=>{},()=>{})}catch{}
- if(sos.size>n1)them.push('PDF trên Drive (Bộ đã tách 2025/2026) +'+fmt(sos.size-n1));
+  if(L.length)SB.rpc('luu_ma_pdf',{p_ma:String(ma).toUpperCase(),p_ds:L}).then(r=>{if(r&&r.error)toast('Chưa lưu được kết quả dò PDF lên máy chủ: '+r.error.message,8000)},()=>{});
+  if(coDrive())them.push(`PDF trên Drive: Drive trả về ${fmt(DRV_LAST.tong)} tệp, ${fmt(DRV_LAST.trong)} tệp trong 2 thư mục Bộ đã tách → ${fmt(L.length)} số phiếu (mới +${fmt(sos.size-n1)})`)}
+ catch(e){them.push('PDF trên Drive: LỖI '+(e&&e.message||e))}
  return them}
 /* Tìm mã (PO / YC / lệnh giao) trong NỘI DUNG các PDF thuộc 2 thư mục nguồn Bo_Phieu_Da_Tach_2026 / _2025
    bằng tìm kiếm toàn văn của Google Drive (Drive tự OCR bản scan). Tên tệp = số phiếu; bộ gộp nối bằng "-". */
@@ -511,8 +512,9 @@ const coDrive=()=>!!(GTOK.t&&Date.now()<GTOK.exp-60000);
 async function driveTimMa(ma){if(!coDrive())return [];const tk=GTOK.t;
  if(!DRV_FMAP)DRV_FMAP=await driveFolderMap(tk);
  const fs=await driveList(tk,`fullText contains '${String(ma).replace(/'/g,"\\'")}' and trashed=false and mimeType='application/pdf'`,'id,name,parents');
- const sos=new Set();fs.filter(f=>(f.parents||[]).some(p=>DRV_FMAP.has(p))).forEach(f=>soTuTenTep(f.name).forEach(s=>sos.add(s)));
- return [...sos]}
+ const sos=new Set(),trong=fs.filter(f=>(f.parents||[]).some(p=>DRV_FMAP.has(p)));trong.forEach(f=>soTuTenTep(f.name).forEach(s=>sos.add(s)));
+ DRV_LAST={tong:fs.length,trong:trong.length};return [...sos]}
+let DRV_LAST={tong:0,trong:0};
 async function searchServer(f){
  let p=toP(f),how=[],fuzzy=null;
  if(f.ma)how.push((f.maKieu||'Mã liên quan')+' (máy chủ: '+fmt((f.sos||new Set()).size)+' chứng từ'+(f.maThem&&f.maThem.length?' – gồm SAP và '+f.maThem.join(', '):'')+')');
